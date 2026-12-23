@@ -185,3 +185,17 @@ dialog.menu::backdrop { background: linear-gradient(90deg, #100a05b8, #100a0530 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.readout.link { cursor: pointer; }
+.readout.link:hover b { text-decoration: underline; }
+.grid canvas { display: block; width: 100%; height: auto; margin: 10px 0; border: 1px solid var(--brown-l); }
+.grid dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 10px 0; }
+.grid dd { margin: 0; font-family: var(--mono); font-weight: bold; text-align: right; }
+/* keep the strip on one row on ordinary laptops */
+@media (min-width: 1240px) and (max-width: 1640px) {
+  .bar { gap: 5px 6px; padding-inline: 6px; }
+  .bar button { padding-inline: 5px; font-size: 13px; }
+  .clockbox { width: 92px; } .pause { width: 50px; } .speeds button { min-width: 31px; padding-inline: 3px; }
+  .readout { min-width: 0; padding-inline: 6px; } .readout span { letter-spacing: .08em; } .alarm { min-width: 92px; }
+}
+#tip p { margin: 0; padding: 4px 10px 7px; font-size: 13px; line-height: 1.35; border-top: 1px solid var(--cream-d); }

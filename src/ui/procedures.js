@@ -67,6 +67,13 @@ export const PROCEDURES = [
     { text: 'Watch axial offset. Correct it with small bank D moves.', ctl: 'axial.offset' },
     { text: 'Reach 95% thermal power and hold.', ctl: ['pwr.th', 'gen.mw'], done: ge('nis.pr', 94) },
   ] },
+  { id: 'demand', code: 'GOP-7', group: 'Running', title: 'Follow grid demand', intro: 'The dispatcher schedules your output through the day: high in the morning and evening, lower at night.', steps: [
+    { text: 'Read the order on the GRID DISPATCH screen, or press G.', ctl: ['grid', 'grid.ref'], why: 'The white line is the plan for the next day. The square is you.' },
+    { text: 'Set LOAD TARGET to the ordered output and LOAD RATE to 5 MW/min, or turn LOAD DISPATCH to REMOTE.', ctl: ['T_LOAD', 'T_RATE', 'T_DISP'], done: (s) => !!s.s?.grid?.on && Math.abs(s.s.grid.dev) < 25 },
+    { text: 'Keep rod bank select in AUTO.', ctl: 'ROD_SEL', done: c('ROD_SEL', 7) },
+    { text: 'After coming down at night, dilute as xenon builds over the next hours. After going up in the morning, borate as it burns away.', ctl: ['MU_MODE', 'boron', 'bank.CD'], why: 'Less power burns less xenon, so it piles up for about eight hours after a reduction. This is what makes load following hard for a nuclear plant.' },
+    { text: 'Watch grid frequency. If it sags, the governor adds power by itself.', ctl: 'grid.hz' },
+  ] },
   { id: 'shutdown', code: 'GOP-6', group: 'Running', title: 'Shut down and cool down', intro: 'From full power to cold, safe and quiet.', steps: [
     { text: 'Lower LOAD TARGET to 60 MW at 10 MW/min. Leave rods in AUTO.', ctl: ['T_LOAD', 'T_RATE'], done: le('gen.mw', 80) },
     { text: 'Turn both startup transformer breakers to TRIP, then back to CLOSE. They take over the house load.', ctl: ['BK_SUT1', 'BK_SUT2'], done: all(ge('BK_SUT1.st', 1), ge('BK_SUT2.st', 1)) },

@@ -5,6 +5,7 @@ import { Core } from './core.js';
 import { Elec } from './elec.js';
 import { Turbine } from './turbine.js';
 import { FAULTS } from './faults.js';
+import { newGrid, stepGrid, RAMP } from './grid.js';
 import { CONTROLS, ALARMS, defaultCtl } from './catalog.js';
 import { hf, hg, tsat, psat, rhof, expansionWork, CVA, PATM } from './steam.js';
 
@@ -157,11 +158,15 @@ export class Plant {
     if (m.VACP.n > 0.1 && cd.Vg > 1) { net._enth(cd); const f = 3.0 * m.VACP.n * dt / cd.Vg, dA = cd.A * f, dM = cd.Mv * f; cd.A -= dA; cd.M -= dM; cd.U -= dA * CVA * cd.T + dM * cd.hV; }
     J.INLK.x = F.VAC_L ? 1 : c.GLAND ? 0.012 : 0.6; J.GLS.x = c.GLAND ? 1 : 0;
 
+    // ===== the grid outside, and its dispatcher
+    const gd = (s.grid ??= newGrid()); stepGrid(gd, dt, { t: this.time, mw: turb.mw, bk: turb.bk, connected: F.LOOP || F.GRID_R ? 0 : 1, house: (elec.totalLoad || 0) / MW }, (msg, pri) => this.say(msg, pri));
+    if (c.T_DISP === 1 && gd.on) { c.T_LOAD = gd.next && this.time > gd.next.at - 1 ? gd.next.mw : gd.target; c.T_RATE = RAMP; }
+
     // ===== turbine
     const r = clamp(turb.rpm / 1800, 0, 1.15), ur = Math.max(0, 2 * r - r * r), hpj = J.HP, lpj = J.LP;
     hpj.wex = expansionWork(N.TC.P, N.TC.T, 1 - hpj.ml, N.MSR.P, 0.87) * ur; lpj.wex = expansionWork(N.MSR.P, N.MSR.T, 1 - lpj.ml, cd.P, 0.9) * ur; const pSh = Math.max(0, hpj.w) * hpj.wex + Math.max(0, lpj.w) * lpj.wex;
     turb.step(dt, { pShaft: pSh, Psteam: N.TC.P, Tsteam: N.TC.T, Pexh: cd.P, wet: hpj.w > 1 ? hpj.ml : 0, oilAC: m.TLOP.n, oilDC: m.TLOE.n, ehc: m.EHC.n, tgear: m.TGR.n, coolT: N.CCD.T, latch: pr.T_LATCH ? 1 : 0, trip: pr.T_TRIP || s.ttReq || F.TT ? 1 : 0,
-      spdTarget: c.T_SPD, acc: c.T_ACC, loadTarget: c.T_LOAD, loadRate: c.T_RATE, exc: c.EXC, gvolt: c.GEN_V, sync: c.SYNC, bkClose: c.GEN_BK === 2 ? 1 : 0, bkTrip: c.GEN_BK === 0 ? 1 : 0, gridUp: F.LOOP || F.GRID_R ? 0 : 1, gridHz: 60, gvLimit: 0.06, wMin: 0.0015, islandLoad: elec.totalLoad || 3e7 });
+      spdTarget: c.T_SPD, acc: c.T_ACC, loadTarget: c.T_LOAD, loadRate: c.T_RATE, exc: c.EXC, gvolt: c.GEN_V, sync: c.SYNC, bkClose: c.GEN_BK === 2 ? 1 : 0, bkTrip: c.GEN_BK === 0 ? 1 : 0, gridUp: F.LOOP || F.GRID_R ? 0 : 1, gridHz: gd.hz, gvLimit: 0.06, wMin: 0.0015, islandLoad: elec.totalLoad || 3e7 });
     J.GOV.x = turb.gv * turb.sv; s.energy += turb.mw * dt / 3600;
 
     // ===== RCP seals, turbine-driven aux feed, instrument air, containment events
@@ -306,6 +311,7 @@ export class Plant {
     T['cond.p'] = N.COND.P / 1e3; T['cond.lvl'] = clamp(this.hw, 0, 100); T['cd.flow'] = J.CDX.w * J.CDX.ml;
     // turbine generator
     T['turb.rpm'] = g.rpm; T['turb.gv'] = g.gv * g.sv * 100; T['turb.vib'] = g.vib; T['turb.brgt'] = g.brgT; T['turb.oilp'] = g.oilP; T['turb.ecc'] = g.ecc; T['turb.diffx'] = g.diffx; T['gen.mw'] = Math.max(0, g.mw); T['gen.mvar'] = g.mvar; T['gen.kv'] = g.kv; T['gen.hz'] = g.hz; T['gen.sync'] = c.SYNC ? g.angle : 0; T['gen.bk'] = g.bk; T['gen.temp'] = g.statorT; T['turb.latched'] = g.latched ? 1 : 0; T['T_LATCH.st'] = T['turb.latched']; T['ROD_SEL.st'] = core.latched ? 1 : 0; T['ROD_MOVE.st'] = c.ROD_MOVE !== 1 ? 1 : 0; T['energy.mwh'] = s.energy;
+    const G = s.grid; if (G) { T['grid.hz'] = this.faults.LOOP ? 0 : G.hz; T['grid.load'] = G.load; T['grid.ref'] = G.ref; T['grid.target'] = G.target; T['grid.dev'] = G.dev || 0; T['grid.price'] = G.price || 0; T['grid.cash'] = G.cash; T['grid.score'] = G.tOn > 0 ? 100 * G.tOk / G.tOn : 0; T['T_DISP.st'] = c.T_DISP; }
     // annunciators
     const A = (id, v) => this.alarm(id, v), t = this.time, hot = x.tavg > 180, lowest = Math.min(elec.dc.A, elec.dc.B), mot = Object.values(m);
     A('A_GRID', this.faults.LOOP); A('A_ESA', elec.V.ESA < 0.8); A('A_ESB', elec.V.ESB < 0.8); A('A_BUS1', elec.V.B1 < 0.8); A('A_BUS2', elec.V.B2 < 0.8); A('A_DG', !!(elec.dg.A.fault || elec.dg.B.fault)); A('A_DC', lowest < 118); A('A_IA', s.ia < 5.5); A('A_MOTOR', mot.some((o) => o.trip));
@@ -314,7 +320,7 @@ export class Plant {
     A('A_PZPH', x.pzrP > 15.95e6); A('A_PZPL', x.pzrP < 14.9e6 && x.pzrP < c.PZR_SP * 1e6 - 0.5e6 && hot); A('A_PZLH', x.pzrL > 70); A('A_PZLL', x.pzrL < 16); A('A_PORV', J.PORV1.x > 0.1 || J.PORV2.x > 0.1 || J.PSV.x > 0.1); A('A_PRT', N.PRT.lvl > 0.88 || N.PRT.lvl < 0.5 || N.PRT.P > 2.5e5); A('A_FLOW', nis > 5 && Math.min(J.RCP1.w, J.RCP2.w) < 4200); A('A_RCPV', m.RCP1.vib > 180 || m.RCP2.vib > 180); A('A_SEAL', Math.max(...s.seal) > 95); A('A_SUBC', T.subcool < 15); A('A_HTUP', Math.abs(s.hr) > 56 && nis < 5 && t > 120); A('A_VLVL', T['rv.lvl'] < 97);
     A('A_TRIP', s.rps); A('A_SRHI', core.cps > 5e4 && !s.srBlk); A('A_PRHI', nis > 103); A('A_OTDT', this.otMargin < 0.05); A('A_SUR', core.sur > 1.2); const up = !s.rps; A('A_TILT', up && nis > 20 && core.tilt > 1.04); A('A_AO', up && nis > 40 && Math.abs(core.ao) > 15); A('A_RIL', up && nis > 20 && core.banks.CD < 20 + 1.3 * nis - 30); A('A_RODDEV', core.rods.some((r) => !s.rps && Math.abs(r.pos - core.banks[r.bank]) > 12)); A('A_TAVG', up && nis > 15 && g.bk && Math.abs(x.tavg - x.tref) > 3); A('A_FUEL', core.failed > 0.005); A('A_CET', cet > 345);
     for (const k of [1, 2]) { A(`A_SG${k}L`, x.sgL[k - 1] < 25); A(`A_SG${k}H`, x.sgL[k - 1] > 72 && hot); } A('A_SGP', Math.max(N.SG1.P, N.SG2.P) > 7.75e6); A('A_SLP', hot && !s.siBlk && Math.min(N.SL1.P, N.SL2.P) < 4.4e6); A('A_SLW', Math.max(N.SL1.lvl, N.SL2.lvl, N.SH.lvl) > 0.06); A('A_FWP', nis > 8 && m.MFP1.n < 0.5 && m.MFP2.n < 0.5); A('A_AFW', s.afw); A('A_SGR', N.SG1.X > 1e-7 * (1 + core.failed * 0)); A('A_CST', N.CST.lvl < 0.25);
-    A('A_TT', !g.latched && !!g.tripCause); A('A_VAC', N.COND.P > 18e3 && g.rpm > 100); A('A_HWL', this.hw < 20 || this.hw > 85); A('A_TVIB', g.vib > 150); A('A_TOIL', g.oilP < 0.8 && g.rpm > 1); A('A_TBRG', g.brgT > 100); A('A_OVSP', g.rpm > 1890); A('A_WATER', J.HP.w > 5 && J.HP.ml > 0.03); A('A_GEN', !g.bk && s.wasBk); s.wasBk = g.bk || (s.wasBk && this.alarms.A_GEN !== 0 && this.alarms.A_GEN !== 3); A('A_CAV', [J.RCP1, J.RCP2, J.CDP1, J.CDP2, J.MFP1, J.MFP2, J.RHR1, J.RHR2].some((j) => j.n > 0.8 && j.cav < 0.7));
+    A('A_TT', !g.latched && !!g.tripCause); A('A_VAC', N.COND.P > 18e3 && g.rpm > 100); A('A_HWL', this.hw < 20 || this.hw > 85); A('A_TVIB', g.vib > 150); A('A_TOIL', g.oilP < 0.8 && g.rpm > 1); A('A_TBRG', g.brgT > 100); A('A_OVSP', g.rpm > 1890); A('A_WATER', J.HP.w > 5 && J.HP.ml > 0.03); A('A_GEN', !g.bk && s.wasBk); s.wasBk = g.bk || (s.wasBk && this.alarms.A_GEN !== 0 && this.alarms.A_GEN !== 3); A('A_SCHED', G && G.on && G.target > 0 && (s.offSched = Math.abs(G.dev) > 40 ? (s.offSched || 0) + dt : 0) > 300); A('A_CAV', [J.RCP1, J.RCP2, J.CDP1, J.CDP2, J.MFP1, J.MFP2, J.RHR1, J.RHR2].some((j) => j.n > 0.8 && j.cav < 0.7));
     T['alm.horn'] = s.horn; T['trip.count'] = s.stat.trips;
   }
 

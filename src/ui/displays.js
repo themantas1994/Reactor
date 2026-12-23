@@ -1,6 +1,7 @@
 // Control-room CRT screens: canvas 2D only. SCREENS[id].draw(ctx, sim, t); t = real seconds (flashing / flow animation).
 // Dense static artwork (instrument grids, P-T map) is cached offscreen; missing or non-finite values read as ---.
 
+import { shape, plan, clock, BAND } from '../sim/grid.js';
 const C = {
   bg: '#070a0d', panel: '#0d1218', edge: '#2a3440', wall: '#8592a3', dry: '#161d26', text: '#c9d4df', dim: '#8593a4', val: '#eefaff',
   title: '#12306b', green: '#2fc45e', red: '#ee3b30', amber: '#f4a900', yellow: '#f2e033', orange: '#f27a1a', cyan: '#35d3e8', grey: '#5a6570',
@@ -1262,6 +1263,25 @@ function drawLog(ctx, S) {
   if (!items.length) text(ctx, 'NO EVENTS RECORDED', 512, 400, 22, C.dim, 'center');
 }
 
+function drawGrid(ctx, S) {
+  rect(ctx, 0, 0, 1024, 768, C.bg); titleBar(ctx, S, 1024, 'GRID DISPATCH', 22);
+  const g = S.s?.grid; if (!g) { text(ctx, 'NO LINK TO DISPATCH', 512, 400, 22, C.dim, 'center'); return; }
+  const t = num(S.time), mw = Math.max(0, num(S.tags?.['gen.mw']) || 0), off = !g.on, bad = Math.abs(g.dev || 0) > BAND, ok = '#4fd46a', big = (x, l, v, u, c) => { text(ctx, l, x, 72, 18, C.text); text(ctx, v, x, 112, 44, c); text(ctx, u, x, 146, 17, C.dim); };
+  big(30, 'SCHEDULE NOW', off ? 'OFF LINE' : g.ref.toFixed(0), off ? 'not synchronised' : 'MW', off ? C.dim : '#ffffff'); big(300, 'YOUR OUTPUT', mw.toFixed(0), 'MW', off ? C.dim : bad ? C.amber : ok); big(500, 'DIFFERENCE', off ? '---' : (Math.round(g.dev) > 0 ? '+' : '') + (Math.round(g.dev || 0) || 0), `band +/-${BAND} MW`, off ? C.dim : bad ? C.amber : ok); big(740, 'GRID FREQUENCY', num(g.hz).toFixed(2), 'Hz', Math.abs(g.hz - 60) > 0.05 ? C.amber : ok);
+  text(ctx, g.next ? `NEXT ORDER   ${g.next.mw} MW FROM ${clock(g.next.at)}` : `ORDER   HOLD ${g.target} MW`, 30, 190, 24, g.next ? C.amber : '#ffffff');
+  if (g.ev) text(ctx, g.ev.msg.toUpperCase(), 30, 222, 18, C.amber);
+  // 24 h plan for this unit, with a bright line at now
+  const X = 70, Y = 262, W = 920, Hh = 300, t0 = t - 4 * 3600, px = (s) => X + (s - t0) / 86400 * W, py = (m) => Y + Hh - m / 700 * Hh;
+  rect(ctx, X, Y, W, Hh, '#020406', C.edge);
+  for (let m = 0; m <= 600; m += 200) { rect(ctx, X, py(m), W, 1, '#22303c'); text(ctx, String(m), X - 8, py(m), 16, C.dim, 'right'); }
+  for (let h = Math.ceil((t0 + 28800) / 10800) * 10800 - 28800; h < t0 + 86400; h += 10800) { rect(ctx, px(h), Y, 1, Hh, '#1a2630'); text(ctx, clock(h), px(h), Y + Hh + 16, 16, C.dim, 'center'); }
+  const line = (f, col, w) => { ctx.beginPath(); for (let i = 0; i <= 96; i++) { const s = t0 + i * 900; i ? ctx.lineTo(px(s), f(s)) : ctx.moveTo(px(s), f(s)); } ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); };
+  line((s) => Y + Hh - shape(s) * Hh * 0.95, '#6fa0d0', 2); line((s) => py(plan(s)), '#f0f4f8', 3);
+  rect(ctx, px(t) - 1, Y, 2, Hh, C.amber); rect(ctx, px(t) - 6, py(mw) - 6, 12, 12, off ? C.dim : bad ? C.amber : ok);
+  text(ctx, 'WHITE: PLAN FOR UNIT 1 (MW)', X, 604, 17, '#f0f4f8'); text(ctx, 'BLUE: REGIONAL DEMAND (SHAPE)', 400, 604, 17, '#7fa3c7'); text(ctx, 'SQUARE: YOU, NOW', 990, 604, 17, C.text, 'right');
+  const low = (x, l, v, c = '#ffffff') => { text(ctx, l, x, 652, 17, C.text); text(ctx, v, x, 688, 30, c); };
+  low(30, 'REGIONAL DEMAND', num(g.load).toFixed(0) + ' MW'); low(290, 'PRICE', '$' + num(g.price).toFixed(0) + '/MWh'); low(490, 'ENERGY SOLD', num(g.sold).toFixed(0) + ' MWh'); low(700, 'ACCOUNT', (g.cash < 0 ? '-$' : '$') + Math.abs(g.cash).toLocaleString('en-US', { maximumFractionDigits: 0 }), g.cash < 0 ? '#ff5a4e' : ok); low(900, 'ON TIME', g.tOn > 0 ? (100 * g.tOk / g.tOn).toFixed(0) + '%' : '---');
+}
 const EMPTY = {};
 const screen = (title, w, h, fn) => ({
   title, w, h,
@@ -1283,6 +1303,7 @@ export const SCREENS = {
   pzr: screen('Pressurizer', 1024, 768, drawPzr),
   safety: screen('Safety Functions', 1024, 768, drawSafety),
   turbine: screen('Turbine Supervisory', 1024, 768, drawTurbine),
+  grid: screen('Grid Dispatch', 1024, 768, drawGrid),
   elec: screen('Electrical', 1024, 768, drawElec),
   trends: screen('Trends', 1024, 768, drawTrends),
   log: screen('Event Log', 1024, 768, drawLog),

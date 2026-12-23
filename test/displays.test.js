@@ -35,7 +35,7 @@ function populated(value) {
 }
 
 test('screen set and sizes', () => {
-  assert.deepEqual(Object.keys(SCREENS), ['primary', 'secondary', 'cooling', 'core', 'rodpos', 'nis', 'pzr', 'safety', 'turbine', 'elec', 'trends', 'log']);
+  assert.deepEqual(Object.keys(SCREENS), ['primary', 'secondary', 'cooling', 'core', 'rodpos', 'nis', 'pzr', 'safety', 'turbine', 'grid', 'elec', 'trends', 'log']);
   for (const [id, s] of Object.entries(SCREENS)) {
     assert.ok(s.title, id);
     assert.deepEqual([s.w, s.h], id === 'primary' || id === 'secondary' ? [1920, 1080] : [1024, 768]);

@@ -38,7 +38,7 @@ export function buildNetwork() {
     N('FL' + k, { V: 8, zb: 14, H: 0.4, ...wet, metal: 8e6, ua: 5e4, loss: 60, pipe: 1 }); N('AF' + k, { V: 1.4, zb: 12, H: 0.15, ...wet, pipe: 1 });
   }
   N('SH', { V: 45, zb: 20, H: 0.9, T: 30, metal: 3e7, ua: 1.5e5, loss: 300, pipe: 1 });
-  N('TC', { V: 7, zb: 16, H: 0.8, T: 30, metal: 8e6, ua: 5e4, loss: 150 }); N('MSR', { V: 160, zb: 12, H: 4, T: 30, metal: 6e7, ua: 1.2e5, loss: 400 });
+  N('TC', { V: 18, zb: 16, H: 0.8, T: 30, metal: 8e6, ua: 5e4, loss: 150 }); N('MSR', { V: 160, zb: 12, H: 4, T: 30, metal: 6e7, ua: 1.2e5, loss: 400 });
   N('COND', { V: 1300, zb: 4, H: 10, fill: 0.1, T: 25, metal: 1e8, ua: 2e6 });
   N('CDH', { V: 45, zb: 1, H: 1, ...wet, metal: 3e7, ua: 3e5, loss: 100, pipe: 1 }); N('FPS', { V: 12, zb: 3, H: 0.6, ...wet, metal: 8e6, ua: 1e5, loss: 50, pipe: 1 });
   N('FWH', { V: 32, zb: 5, H: 0.8, ...wet, metal: 3e7, ua: 3e5, loss: 100, pipe: 1 }); N('CST', { V: 900, zb: 1, H: 11, fill: 0.92, T: 25 });

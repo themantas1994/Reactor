@@ -30,7 +30,7 @@ test('save and load continue identically', () => {
   const a = run(from('full'), 30), b = from('cold'); b.load(a.save()); run(a, 60); run(b, 60); near(a.tags['pwr.th'], b.tags['pwr.th'], 2, 'power'); near(a.tags['pzr.p'], b.tags['pzr.p'], 0.02, 'pressure');
 });
 test('procedures only point at things that exist', () => {
-  const p = run(from('full'), 1), screens = ['core', 'rodpos', 'nis', 'primary', 'secondary', 'cooling', 'pzr', 'safety', 'turbine', 'elec', 'trends', 'log'];
+  const p = run(from('full'), 1), screens = ['core', 'rodpos', 'nis', 'primary', 'secondary', 'cooling', 'pzr', 'safety', 'turbine', 'elec', 'grid', 'trends', 'log'];
   for (const q of PROCEDURES) for (const s of q.steps) { for (const id of [s.ctl ?? []].flat()) assert.ok(id in CONTROLS || id in METERS || id in p.alarms || id in p.tags || screens.includes(id.replace('mimic:', '')) || ['RX'].includes(id), `${q.code}: ${id}`); if (s.done) assert.equal(typeof !!s.done(p), 'boolean'); }
 });
 test('a held feed isolation valve says why, and opens after the reset', () => {

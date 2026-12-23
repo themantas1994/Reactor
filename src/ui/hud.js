@@ -1,5 +1,8 @@
 // Everything drawn over the 3D room in HTML: start menu, instrument strip, procedures binder,
 // malfunctions, outcome report, settings and saves, tooltip.
+import { helpFor } from './help.js';
+import { SCREENS } from './displays.js';
+import { clock as clockAt } from '../sim/grid.js';
 import { PANELS, CONTROLS, METERS } from '../sim/catalog.js';
 import { FAULTS } from '../sim/faults.js';
 import { store } from './store.js';
@@ -66,7 +69,7 @@ export function createHud(game) {
   const tip = h('div', { id: 'tip', role: 'tooltip' });
   room.onHover = (info, at) => {
     if (!info || !at) { tip.style.display = 'none'; return; }
-    tip.replaceChildren(h('b', null, info.label), ...(info.text ? [h('span', null, info.text)] : []));
+    tip.replaceChildren(h('b', null, info.label), ...(info.text ? [h('span', null, info.text)] : []), ...(info.help ? [h('p', null, info.help)] : []));
     tip.style.display = 'block';
     tip.style.left = Math.max(4, Math.min(at.x + 16, innerWidth - tip.offsetWidth - 4)) + 'px';
     tip.style.top = Math.max(4, at.y + 20 + tip.offsetHeight > innerHeight ? at.y - tip.offsetHeight - 10 : at.y + 20) + 'px';
@@ -77,11 +80,15 @@ export function createHud(game) {
   const rateEl = h('span', { class: 'rate' });
   const pauseBtn = btn('Pause', () => togglePause(), { class: 'pause', title: 'Pause or run (space)' });
   const speedBtns = SPEEDS.map(s => btn(s + '×', () => setSpeed(s), { 'aria-label': `Time compression ${s} times` }));
-  const readouts = [['Reactor', 'nis.pr', '%', 1], ['Output', 'gen.mw', 'MWe', 0], ['T avg', 'tavg', '°C', 1], ['Pressure', 'pzr.p', 'MPa', 2]]
+  const readouts = [['Reactor', 'nis.pr', '%', 1], ['Output', 'gen.mw', 'MWe', 0], ['Demand', 'grid.ref', 'MW', 0], ['T avg', 'tavg', '°C', 1], ['Pressure', 'pzr.p', 'MPa', 2]]
     .map(([label, tag, unit, dec]) => {
       const v = h('b');
-      return { tag, dec, v, el: h('div', { class: 'readout' }, h('span', null, label), h('div', null, v, h('i', null, unit))) };
+      return { tag, dec, v, el: h('div', { class: 'readout', title: helpFor('meter', tag) }, h('span', null, label), h('div', null, v, h('i', null, unit))) };
     });
+  // the demand box opens the dispatch page
+  const demand = readouts.find(r => r.tag === 'grid.ref').el;
+  Object.assign(demand, { tabIndex: 0, title: helpFor('meter', 'grid.ref') + ' Click for the dispatch page (G).', onclick: () => toggleDrawer('grid'), onkeydown: e => { if (e.key === 'Enter') toggleDrawer('grid'); } });
+  demand.setAttribute('role', 'button'); demand.classList.add('link');
   const alarmBtn = btn('', () => { alarmPress('ALM_ACK', 1, 2); }, { class: 'alarm', title: 'Acknowledge alarms' });
   const silenceBtn = btn('Silence', () => alarmPress('ALM_SIL'), { title: 'Silence the horn' });
   const resetBtn = btn('Reset', () => alarmPress('ALM_RESET', 3, 0), { title: 'Reset cleared alarms' });
@@ -166,12 +173,13 @@ export function createHud(game) {
     procBtn.setAttribute('aria-expanded', 'false');
     faultBtn.setAttribute('aria-expanded', 'false');
     viewShift();
-    ({ proc: procBtn, fault: faultBtn, log: ticker })[was].focus({ preventScroll: true });
+    ({ proc: procBtn, fault: faultBtn, log: ticker, grid: demand })[was].focus({ preventScroll: true });
   }
   function render() {
     if (open === 'proc') renderProc();
     else if (open === 'fault') renderFaults();
     else if (open === 'log') renderLog();
+    else if (open === 'grid') renderGrid();
   }
 
   // ---------------------------------------------------------- procedures ---
@@ -274,6 +282,27 @@ export function createHud(game) {
       scrollToCurrent();
       if (focused) drawer.querySelector('.close').focus({ preventScroll: true });
     }
+  }
+
+  // ---------------------------------------------------------- grid demand ---
+  const money = v => (v < 0 ? '-$' : '$') + Math.abs(v || 0).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  function renderGrid() {
+    setText(drawerTitle, 'Grid demand');
+    const g = sim.s?.grid;
+    if (!g) return drawerBody.replaceChildren(h('p', { class: 'intro' }, 'No link to the dispatcher.'));
+    let page = drawerBody.querySelector('.grid');
+    if (!page) {
+      const chart = h('canvas', { width: 1024, height: 768, role: 'img', 'aria-label': 'Plan for the next day' });
+      page = h('div', { class: 'grid' }, h('p', { class: 'speech', role: 'status' }), chart, h('dl'),
+        btn('', () => { sim.set('T_DISP', sim.ctl.T_DISP ? 0 : 1); renderGrid(); }, { class: 'primary' }),
+        h('p', { class: 'note' }, 'Remote dispatch moves the turbine load for you. You still look after the reactor: keep rods in AUTO and trim with boron. You are paid for what you deliver, less a charge when you are more than 25 MW off schedule. While off line you buy your own electricity.'));
+      drawerBody.replaceChildren(page);
+    }
+    const say = !g.on ? `When you are synchronised we would like ${g.target} MW.` : g.next ? `Go to ${g.next.mw} MW from ${clockAt(g.next.at)}, 5 MW per minute.` : Math.abs(g.target - g.ref) > 1 ? `Moving to ${g.target} MW. You should be passing ${Math.round(g.ref)} MW now.` : `Hold ${g.target} MW.`;
+    setText(page.querySelector('.speech'), `“${g.ev ? g.ev.msg + '. ' : ''}${say}”`);
+    SCREENS.grid.draw(page.querySelector('canvas').getContext('2d'), sim, 0);
+    page.querySelector('dl').replaceChildren(...[['Difference from schedule', g.on ? `${Math.round(g.dev) || 0} MW` : 'off line'], ['Price now', `$${Math.round(g.price || 0)} per MWh`], ['Energy sold', `${Math.round(g.sold)} MWh`], ['On schedule', g.tOn ? `${Math.round(100 * g.tOk / g.tOn)}% of the time` : 'no time on line yet'], ['Account', money(g.cash)]].flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]));
+    setText(page.querySelector('button'), sim.ctl.T_DISP ? 'Take local control' : 'Switch to remote dispatch');
   }
 
   // -------------------------------------------------------- malfunctions ---
@@ -423,7 +452,7 @@ export function createHud(game) {
         h('details', { class: 'help' }, h('summary', null, 'Controls'), h('dl', null, [
           ['Look around', 'Drag'], ['Walk', 'W A S D or arrows'], ['Zoom', 'Wheel or pinch'], ['Work a switch', 'Click. With three or more positions, click its right or left half'],
           ['Knobs', 'Drag up or down, or use the wheel'], ['Zoom to an instrument', 'Double-click or double-tap'], ['Panels, seat', '1 to 7, 0'],
-          ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Menu', 'Esc'],
+          ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Grid demand', 'G'], ['Menu', 'Esc'],
         ].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])))),
       h('div', { class: 'foot' }, h('span', null, '2000 MWt, two-loop PWR'), h('span', null, 'Dwg U1-001 rev A')));
     d.showModal();
@@ -476,10 +505,9 @@ export function createHud(game) {
 
   // --------------------------------------------------------------- props ---
   function phone() {
-    const mw = Math.max(0, Math.round(sim.tags['gen.mw'] || 0));
-    const ask = mw < 20 ? 'We have nothing from you yet. When you are ready to synchronize, we could take about 650 MW for the evening peak.'
-      : mw < 600 ? `I show you at ${mw} MW. We could use about 650 MW. Come up when your procedures allow, no faster than 5 MW a minute.`
-        : `I show you at ${mw} MW. That suits us. Hold there, and call if anything changes.`;
+    const mw = Math.max(0, Math.round(sim.tags['gen.mw'] || 0)), g = sim.s?.grid, want = g?.next?.mw ?? g?.target ?? 600;
+    const ask = !g?.on ? `We have nothing from you yet. When you are ready to synchronize, we would like ${want} MW.`
+      : `I show you at ${mw} MW against a schedule of ${Math.round(g.ref)}. ${g.ev ? g.ev.msg + '. ' : ''}${g.next ? `Go to ${want} MW from ${clockAt(g.next.at)}.` : `We want ${want} MW, no faster than 5 MW a minute.`}`;
     sheet('Plant phone', h('p', { class: 'who' }, 'Grid load dispatcher'), h('p', { class: 'speech' }, `“Unit 1, this is dispatch. ${ask}”`));
   }
   room.onProp = id => { tip.style.display = 'none'; if (id === 'phone') phone(); else if (id === 'binder') openDrawer('proc'); };
@@ -505,6 +533,7 @@ export function createHud(game) {
       if (t.matches?.('button:focus-visible, input:focus-visible, summary:focus-visible')) { e.stopPropagation(); return; }
       e.preventDefault(); e.stopPropagation();
       if (!e.repeat) togglePause();
+    } else if (e.code === 'KeyG') { if (!e.repeat) toggleDrawer('grid');
     } else if (e.code === 'KeyP' || e.code === 'KeyB') { if (!e.repeat) toggleDrawer('proc'); }
     else if (e.code === 'KeyF') { if (!e.repeat) toggleDrawer('fault'); }
   }, true);
@@ -515,6 +544,7 @@ export function createHud(game) {
   // --------------------------------------------------------------- update ---
   function tick() {
     if (!game.started) return;
+    if (open === 'grid') renderGrid();
     watchLog();
     checkProc();
     applyHighlight();

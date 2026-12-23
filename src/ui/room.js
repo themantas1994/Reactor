@@ -1,5 +1,6 @@
 // 3D control room. Everything is laid out from PANELS/ALARMS in the catalog.
 // Surfaces use metres: u across (centre 0), v up the surface, +z out of the surface.
+import { helpFor } from './help.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -22,7 +23,7 @@ const METER_CELL = { v: [0.125, 0.355], h: [0.33, 0.14], dial: [0.215, 0.235], l
 const BIG_PB = new Set(['RX_TRIP', 'T_TRIP', 'SI_ACT']);
 const SCREEN_PLAN = { // panel -> [left columns, right columns]
   ELEC: [[], [['elec', 'log']]], AUX: [[], [['cooling']]], ECCS: [[], [['safety', 'log']]], RCS: [[['primary', 'pzr']], []],
-  RX: [[['core', 'rodpos']], [['nis', 'trends']]], SG: [[], [['secondary', 'trends']]], TURB: [[], [['turbine']]],
+  RX: [[['core', 'rodpos']], [['nis', 'trends']]], SG: [[], [['secondary', 'trends']]], TURB: [[], [['turbine', 'grid']]],
 };
 const SW_ANGLES = { 2: [-42, 42], 3: [-52, 0, 52], 4: [-66, -24, 24, 66], 8: [-140, -100, -60, -20, 20, 60, 100, 140] };
 const MIMICS = [['primary', -1], ['secondary', 1]];
@@ -1281,15 +1282,16 @@ export class Room {
       } else if (c.type === 'knob') text = `${(+sim.ctl[d.id]).toFixed(c.range[1] - c.range[0] <= 20 ? 2 : 0)} ${c.range[2]}`;
       else if (c.type === 'ma') text = `${sim.ctl[d.id + '.auto'] ? 'AUTO' : 'MANUAL'} · demand ${Math.round(sim.ctl[d.id])}% · output ${Math.round(sim.tags[d.id + '.out'] ?? 0)}%`;
       else text = 'press';
-      return { id: d.id, label: c.label, text };
+      return { id: d.id, label: c.label, text, help: helpFor('ctl', d.id) };
     }
     if (d.kind === 'meter') {
       const m = METERS[d.id], v = sim.tags[d.id];
       const text = m.style === 'lamp' ? (v > 0.5 ? 'ON' : 'off') : v === undefined ? '—' : `${!Number.isFinite(v) ? '∞' : Math.abs(v) >= 1e5 || (v && Math.abs(v) < 0.01) ? v.toExponential(2) : v.toFixed(Math.abs(v) < 100 ? 2 : 0)} ${m.unit}`;
-      return { id: d.id, label: m.label, text };
+      const band = m.style === 'lamp' || (m.lo === undefined && m.hi === undefined) ? '' : ` Normal: ${m.lo === undefined ? 'below ' + m.hi : m.lo + ' to ' + m.hi} ${m.unit}.`;
+      return { id: d.id, label: m.label, text, help: helpFor('meter', d.id) + band };
     }
-    if (d.kind === 'alarm') return { id: d.id, label: d.legend, text: ['clear', 'NEW', 'acknowledged', 'cleared, reset needed'][sim.alarms[d.id] || 0] };
-    if (d.kind === 'screen') return { id: d.id, label: this.screenDefs[d.id]?.title || d.id, text: 'double-click to zoom' };
+    if (d.kind === 'alarm') return { id: d.id, label: d.legend, text: ['clear', 'NEW', 'acknowledged', 'cleared, reset needed'][sim.alarms[d.id] || 0], help: (sim.alarms[d.id] ? '' : 'When lit: ') + helpFor('alarm', d.id) };
+    if (d.kind === 'screen') return { id: d.id, label: this.screenDefs[d.id]?.title || d.id, text: 'double-click to zoom', help: helpFor('screen', d.id) };
     return { id: d.id, label: d.label, text: '' };
   }
 
@@ -1391,6 +1393,10 @@ export class Room {
       this._release();
       if (e.type === 'pointercancel' || p.moved || p.acted || !p.hit) return;
       const d = p.hit.data;
+      if (p.touch && d.kind !== 'prop') { // no hover on a touch screen: a tap shows the same explanation for a while
+        const at = { x: e.clientX, y: e.clientY }; clearTimeout(this._tipTimer);
+        setTimeout(() => this.onHover?.(this.describe(d), at), 60); this._tipTimer = setTimeout(() => this.onHover?.(null), 7000);
+      }
       if (d.kind === 'ctl') {
         const c = CONTROLS[d.id];
         if (c.type === 'sw') {
