@@ -8,7 +8,7 @@ export const UNIT_MAX = 600, UNIT_MIN = 300, RAMP = 5, BAND = 25; // MW, MW, MW/
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 const PTS = [[0, 0.70], [3.5, 0.62], [5.5, 0.67], [8, 0.85], [10.5, 0.9], [13, 0.86], [15.5, 0.85], [18.5, 1], [20.5, 0.95], [22.5, 0.8], [24, 0.70]];
 
-export const newGrid = (seed = 1 + Math.floor(Math.random() * 1e6), doy = Math.floor(Math.random() * 365)) => ({ hz: 60, gov: 0, agc: 0, seed, wx: { seed, doy }, ev: null, evNext: (2 + 6 * noise(seed, 9, 0, 1) ** 2) * 3600, target: UNIT_MAX, ref: 0, on: 0, next: null, nextLook: 1800, cash: 0, sold: 0, tOn: 0, tOk: 0, out: 0, load: 0, noise: 0 });
+export const newGrid = (seed = 1 + Math.floor(Math.random() * 1e6), doy = Math.floor(Math.random() * 365)) => ({ hz: 60, gov: 0, agc: 0, seed, wx: { seed, doy }, ev: null, evNext: (2 + 6 * noise(seed, 9, 0, 1) ** 2) * 3600, target: UNIT_MAX, ref: 0, on: 0, next: null, nextLook: 1800, cash: 250000, sold: 0, tOn: 0, tOk: 0, out: 0, load: 0, noise: 0 });
 const rnd = (g) => (g.seed = (g.seed * 16807) % 2147483647) / 2147483647;
 /** Normal daily shape, 0..1 of peak. */
 export function shape(t) {

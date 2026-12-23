@@ -75,6 +75,13 @@ export const PROCEDURES = [
     { text: 'After coming down at night, dilute as xenon builds over the next hours. After going up in the morning, borate as it burns away.', ctl: ['MU_MODE', 'boron', 'bank.CD'], why: 'Less power burns less xenon, so it piles up for about eight hours after a reduction. This is what makes load following hard for a nuclear plant.' },
     { text: 'Watch grid frequency. If it sags, the governor adds power by itself.', ctl: 'grid.hz' },
   ] },
+  { id: 'upkeep', code: 'MNT-1', group: 'Running', title: 'Look after the equipment', intro: 'Money from the grid keeps the plant healthy. Most machines come in pairs, so you can repair one while the other works.', steps: [
+    { text: 'Press M and look for anything below 65%. Vibration on its gauge tells the same story.', ctl: ['A_WEAR', 'RCP1.vib'], why: 'Worn bearings run hot. Below about 50% they overheat, wear faster and faster, and the pump seizes.' },
+    { text: 'Start the partner pump, then turn the worn one to STOP.', ctl: ['SWP1', 'SWP2'], why: 'Feed, condensate and circulating pumps each carry half the plant. Reduce load to about 50% before stopping one.' },
+    { text: 'Book the job in the Maintenance list. Service is cheap, replacement brings it back to new.' },
+    { text: 'When the log says it is ready, put the switch back to AUTO or START.' },
+    { text: 'Save turbine, steam generator and seal work for a planned shutdown, when power is cheap.', ctl: 'grid', why: 'Every hour off line costs you the electricity you could have sold. Pick a windy night or a mild weekend.' },
+  ] },
   { id: 'shutdown', code: 'GOP-6', group: 'Running', title: 'Shut down and cool down', intro: 'From full power to cold, safe and quiet.', steps: [
     { text: 'Lower LOAD TARGET to 60 MW at 10 MW/min. Leave rods in AUTO.', ctl: ['T_LOAD', 'T_RATE'], done: le('gen.mw', 80) },
     { text: 'Turn both startup transformer breakers to TRIP, then back to CLOSE. They take over the house load.', ctl: ['BK_SUT1', 'BK_SUT2'], done: all(ge('BK_SUT1.st', 1), ge('BK_SUT2.st', 1)) },

@@ -12,7 +12,7 @@ export function coldShutdown() {
   p.core.settle(0, { Tin: 60, flow: 200, P: 2.6e6, Tsat: 226, boron: 2200, cool: [0, 1, 2].map(() => ({ T: 60, cov: 1, rho: 983 })) });
   run(p, 900); clean(p); return p;
 }
-export function clean(p) { press(p, 'ALM_ACK'); press(p, 'ALM_RESET'); p.log.length = 0; p.time = 0; p.s.stat = { trips: 0, maxT: 0 }; p.s.muTot = 0; p.s.energy = 0; delete p.s.grid; }
+export function clean(p) { press(p, 'ALM_ACK'); press(p, 'ALM_RESET'); p.log.length = 0; p.time = 0; p.s.stat = { trips: 0, maxT: 0 }; p.s.muTot = 0; p.s.energy = 0; delete p.s.grid; delete p.s.mt; for (const id in p.m) p.m[id].wear = 0; p.turb.wear = 0; }
 
 export function hotStandby() {
   const p = new Plant(), c = p.ctl, n = p.net, N = n.N, set = (id, o) => n.fill(N[id], o), w = (T, P, ppm = 0) => ({ fill: 1, T, P, ppm }), B = 1900;

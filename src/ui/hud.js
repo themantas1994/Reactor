@@ -3,6 +3,7 @@
 import { helpFor } from './help.js';
 import { SCREENS } from './displays.js';
 import { clock as clockAt, setSeason } from '../sim/grid.js';
+import { PARTS, CREWS, CREDIT, RATES, wearOf, jobOn, blocker, startJob } from '../sim/maintenance.js';
 import { season, SEASONS } from '../sim/weather.js';
 import { PANELS, CONTROLS, METERS } from '../sim/catalog.js';
 import { FAULTS } from '../sim/faults.js';
@@ -95,6 +96,7 @@ export function createHud(game) {
   const resetBtn = btn('Reset', () => alarmPress('ALM_RESET', 3, 0), { title: 'Reset cleared alarms' });
   const procBtn = btn('Procedures', () => toggleDrawer('proc'), { class: 'first', title: 'Procedures binder (P or B)', 'aria-expanded': 'false' });
   const faultBtn = btn('Malfunctions', () => toggleDrawer('fault'), { title: 'Malfunctions (F)', 'aria-expanded': 'false' });
+  const careBtn = btn('Repairs', () => toggleDrawer('care'), { title: 'Wear and repairs (M)', 'aria-expanded': 'false' });
   const panelBtn = btn('Panels', () => togglePanels(), { title: 'Jump to a panel (keys 1 to 7)', 'aria-expanded': 'false' });
   const menuBtn = btn('Menu', () => menu(), { title: 'Menu (Esc)' });
   const panelList = h('div', { class: 'panels plate-box', hidden: true },
@@ -107,7 +109,7 @@ export function createHud(game) {
     h('div', { class: 'grp time' }, h('div', { class: 'clockbox' }, timeEl, rateEl), pauseBtn,
       h('div', { class: 'speeds', role: 'group', 'aria-label': 'Time compression' }, speedBtns)),
     h('div', { class: 'grp values' }, readouts.map(r => r.el)),
-    h('nav', { class: 'grp tools' }, alarmBtn, silenceBtn, resetBtn, procBtn, faultBtn, panelBtn, menuBtn));
+    h('nav', { class: 'grp tools' }, alarmBtn, silenceBtn, resetBtn, procBtn, faultBtn, careBtn, panelBtn, menuBtn));
   const toast = h('div', { class: 'toast', role: 'status', hidden: true });
   const cards = h('div', { class: 'cards' });
 
@@ -174,13 +176,14 @@ export function createHud(game) {
     procBtn.setAttribute('aria-expanded', 'false');
     faultBtn.setAttribute('aria-expanded', 'false');
     viewShift();
-    ({ proc: procBtn, fault: faultBtn, log: ticker, grid: demand })[was].focus({ preventScroll: true });
+    ({ proc: procBtn, fault: faultBtn, log: ticker, grid: demand, care: careBtn })[was].focus({ preventScroll: true });
   }
   function render() {
     if (open === 'proc') renderProc();
     else if (open === 'fault') renderFaults();
     else if (open === 'log') renderLog();
     else if (open === 'grid') renderGrid();
+    else if (open === 'care') renderCare();
   }
 
   // ---------------------------------------------------------- procedures ---
@@ -308,6 +311,37 @@ export function createHud(game) {
     if (w) setText(page.querySelector('.weather'), `${w.sky}, ${w.temp.toFixed(0)} °C, wind ${Math.round(w.wind * 3.6)} km/h. ${w.temp < 8 ? 'Heating is pushing demand up.' : w.temp > 24 ? 'Air conditioning is pushing demand up.' : 'Mild weather keeps demand down.'} ${g.wind + g.solar > 1800 ? 'Wind and solar are covering a lot of it, so you are asked for less.' : 'Wind and solar are giving little, so you are needed more.'}`);
     page.querySelector('dl').replaceChildren(...[['Difference from schedule', g.on ? `${Math.round(g.dev) || 0} MW` : 'off line'], ['Price now', `$${Math.round(g.price || 0)} per MWh`], ['Energy sold', `${Math.round(g.sold)} MWh`], ['On schedule', g.tOn ? `${Math.round(100 * g.tOk / g.tOn)}% of the time` : 'no time on line yet'], ['Account', money(g.cash)]].flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]));
     setText(page.querySelector('button'), sim.ctl.T_DISP ? 'Take local control' : 'Switch to remote dispatch');
+  }
+
+  // --------------------------------------------------------- maintenance ---
+  let care = null; // rows are built once and updated in place, so a click is never lost to a redraw
+  function renderCare() {
+    setText(drawerTitle, 'Maintenance');
+    const u = sim.s?.mt, g = sim.s?.grid;
+    if (!u || !g) return drawerBody.replaceChildren(h('p', { class: 'intro' }, 'Run the plant for a moment first.'));
+    if (!care || !drawerBody.contains(care.el)) {
+      care = { rows: {}, money: h('b'), crews: h('span'), spent: h('span') };
+      const row = id => {
+        const c = PARTS[id], r = care.rows[id] = { pct: h('b'), fill: h('i'), why: h('small', { class: 'why' }), btns: {} };
+        for (const t in c.jobs) r.btns[t] = btn('', () => { const why = startJob(sim, id, t); if (why) notice(`${c.name}: ${why}.`); else audio?.click?.('button'); renderCare(); }, { title: `${t === 'service' ? 'Service: cheaper and quicker, but it does not come back as new' : 'Replace: back to new'}` });
+        return h('div', { class: 'part' }, h('div', { class: 'ph' }, h('span', null, c.name), r.pct), h('div', { class: 'meter' }, r.fill), h('small', null, c.effect), h('div', { class: 'row' }, Object.values(r.btns)), h('div', { class: 'whyrow' }, r.why, c.kind === 'motor' || /^(DG|PORV)/.test(id) ? btn('Show switch', () => room.focus(id), { class: 'small' }) : ''));
+      };
+      const due = Object.keys(PARTS).filter(id => wearOf(sim, id) > 0.25).sort((a, b) => wearOf(sim, b) - wearOf(sim, a)), rest = Object.keys(PARTS).filter(id => !due.includes(id));
+      const groups = [...(due.length ? [['Needs attention', due]] : []), ...[...new Set(rest.map(id => PARTS[id].group))].map(n => [n, rest.filter(id => PARTS[id].group === n)])];
+      care.rate = h('select', { id: 'wear-rate', onchange: e => { sim.s.mt.rate = e.target.value; } }, [['off', 'No wear'], ['real', 'True to life (very slow)'], ['game', 'Normal'], ['hard', 'Harsh']].map(([v, t]) => h('option', { value: v }, t)));
+      care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so swap to its partner first.'),
+        h('p', { class: 'purse' }, 'Account ', care.money, care.crews, care.spent), h('label', { class: 'season' }, 'Wear ', care.rate),
+        groups.map(([n, ids]) => h('fieldset', null, h('legend', null, n), ids.map(row))));
+      drawerBody.replaceChildren(care.el);
+    }
+    setText(care.money, money(g.cash)); setText(care.crews, `${CREWS - u.jobs.length} of ${CREWS} crews free`); setText(care.spent, `${money(u.spent)} spent. Credit to ${money(-CREDIT)}`);
+    if (document.activeElement !== care.rate) care.rate.value = u.rate in RATES ? u.rate : 'game';
+    for (const id in PARTS) {
+      const c = PARTS[id], r = care.rows[id], good = Math.round(100 * (1 - wearOf(sim, id))), job = jobOn(sim, id), whys = new Set();
+      setText(r.pct, good + '%'); r.fill.style.width = good + '%'; r.fill.className = good < 45 ? 'bad' : good < 65 ? 'worn' : '';
+      for (const t in c.jobs) { const [cost, hrs] = c.jobs[t], why = blocker(sim, id, t), b = r.btns[t]; setText(b, `${t === 'service' ? 'Service' : 'Replace'} ${money(cost)} · ${hrs} h`); b.disabled = !!why; if (why) whys.add(why); }
+      setText(r.why, job ? `Crew at work. Ready at ${clockAt(job.end)}, in ${((job.end - sim.time) / 3600).toFixed(1)} h.` : whys.size ? `Before work can start: ${[...whys][0]}.` : '');
+    }
   }
 
   // -------------------------------------------------------- malfunctions ---
@@ -457,7 +491,7 @@ export function createHud(game) {
         h('details', { class: 'help' }, h('summary', null, 'Controls'), h('dl', null, [
           ['Look around', 'Drag'], ['Walk', 'W A S D or arrows'], ['Zoom', 'Wheel or pinch'], ['Work a switch', 'Click. With three or more positions, click its right or left half'],
           ['Knobs', 'Drag up or down, or use the wheel'], ['Zoom to an instrument', 'Double-click or double-tap'], ['Panels, seat', '1 to 7, 0'],
-          ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Grid demand', 'G'], ['Menu', 'Esc'],
+          ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Grid demand', 'G'], ['Maintenance', 'M'], ['Menu', 'Esc'],
         ].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])))),
       h('div', { class: 'foot' }, h('span', null, '2000 MWt, two-loop PWR'), h('span', null, 'Dwg U1-001 rev A')));
     d.showModal();
@@ -538,6 +572,7 @@ export function createHud(game) {
       if (t.matches?.('button:focus-visible, input:focus-visible, summary:focus-visible')) { e.stopPropagation(); return; }
       e.preventDefault(); e.stopPropagation();
       if (!e.repeat) togglePause();
+    } else if (e.code === 'KeyM') { if (!e.repeat) toggleDrawer('care');
     } else if (e.code === 'KeyG') { if (!e.repeat) toggleDrawer('grid');
     } else if (e.code === 'KeyP' || e.code === 'KeyB') { if (!e.repeat) toggleDrawer('proc'); }
     else if (e.code === 'KeyF') { if (!e.repeat) toggleDrawer('fault'); }
@@ -550,6 +585,7 @@ export function createHud(game) {
   function tick() {
     if (!game.started) return;
     if (open === 'grid') renderGrid();
+    if (open === 'care') renderCare();
     watchLog();
     checkProc();
     applyHighlight();

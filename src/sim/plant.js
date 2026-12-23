@@ -5,7 +5,8 @@ import { Core } from './core.js';
 import { Elec } from './elec.js';
 import { Turbine } from './turbine.js';
 import { FAULTS } from './faults.js';
-import { newGrid, stepGrid, RAMP } from './grid.js';
+import { newGrid, stepGrid, RAMP, clock } from './grid.js';
+import { newUpkeep, stepUpkeep, jobOn, wearOf, PARTS } from './maintenance.js';
 import { CONTROLS, ALARMS, defaultCtl } from './catalog.js';
 import { hf, hg, tsat, psat, rhof, expansionWork, CVA, PATM } from './steam.js';
 
@@ -48,6 +49,7 @@ export class Plant {
   /** Why a control set to open or start is not obeying, in plain words; '' when nothing overrides it. */
   holding(id) {
     const { s, ctl: c, m, net } = this, noAir = s.ia < 3 ? 'instrument air is lost' : ''; if (!(c[id] > 0)) return '';
+    const job = s.mt && jobOn(this, id); if (job) return `a maintenance crew is working on it until ${clock(job.end)}`;
     const iso = s.fwi ? (s.si ? 'safety injection has isolated feedwater. Press SI RESET' : 'steam generator level is too high. It releases below 80%') : '';
     const msi = s.msi ? 'steam line isolation is active. Press CTMT ISOL RESET once containment pressure is below 60 kPa' : '';
     if (/^FWIV/.test(id)) return iso; if (/^(FCV|FBV)/.test(id)) return iso || noAir; if (/^MFP/.test(id) && iso) return iso;
@@ -98,6 +100,10 @@ export class Plant {
 
     this.protect(dt, pr, { P6, P10, P7, P11, dcOK, pzrPs, nis, sgL });
 
+    // ===== wear and repair
+    if (!s.mt) { s.mt = newUpkeep(); for (const id in PARTS) if (PARTS[id].kind === 'motor') m[id].wear = Math.max(m[id].wear || 0, s.mt.w[id]); }
+    stepUpkeep(this, dt); const worn = s.mt.w, foul = (id, k) => 1 - k * worn[id];
+
     // ===== motors
     const running = (id) => m[id].n > 0.85, loop = !elec.V.ESA || !elec.V.ESB;
     this.motorAuto('SWP1', 1); this.motorAuto('SWP2', s.si || m.SWP1.n < 0.8); this.motorAuto('CCP1', 1); this.motorAuto('CCP2', s.si || m.CCP1.n < 0.8);
@@ -107,17 +113,18 @@ export class Plant {
     m.CTF1.cmd = m.CTF2.cmd = c.CTFAN === 0 ? 0 : 1; this.motorAuto('TLOE', turb.oilP < 1.0e0 && turb.rpm > 1);
     for (const id of MANUAL_ONLY) this.motorAuto(id, 0);
     if (F.RCP1_T) m.RCP1.cmd = 0; if (F.MFW_T) m.MFP1.cmd = m.MFP2.cmd = 0; if (F.CW_F) m.CWP1.cmd = m.CWP2.cmd = 0; if (F.AFW_F) m.AFP1.cmd = m.AFP2.cmd = 0; if (F.SW_F) m.SWP1.cmd = m.SWP2.cmd = 0;
+    for (const j of s.mt.jobs) if (m[j.id]) { m[j.id].cmd = 0; s.on[j.id] = 0; }
     if (s.fwi) { m.MFP1.cmd = m.MFP2.cmd = 0; s.on.MFP1 = s.on.MFP2 = 0; }
     if ((running('MFP1') || running('MFP2')) && N.FPS.P < 0.8 * MW) { s.lowSuct += dt; if (s.lowSuct > 4) { s.on.MFP1 = s.on.MFP2 = 0; m.MFP1.cmd = m.MFP2.cmd = 0; this.say('Main feed pumps tripped: low suction pressure', 2); if (c.MFP1 === 2) c.MFP1 = 1; if (c.MFP2 === 2) c.MFP2 = 1; } } else s.lowSuct = 0;
     const ccw = clamp(J.CCR.w / 350);
     for (const id in MOTORS) {
       const mo = m[id], js = MOTORS[id][2]; let W = 0.12 * MOTORS[id][1] * 1000 * mo.n ** 3;
-      for (const jn of js) { const j = J[jn]; j.n = mo.n; if (j.w > 0) W += j.w * j.dpp / Math.max(j.rho, 1) / j.pump.eta; } if (!js.length) W = 0.7 * MOTORS[id][1] * 1000 * mo.n ** 2;
+      for (const jn of js) { const j = J[jn]; j.n = mo.n * (1 - 0.1 * (mo.wear || 0)); if (j.w > 0) W += j.w * j.dpp / Math.max(j.rho, 1) / j.pump.eta; } if (!js.length) W = 0.7 * MOTORS[id][1] * 1000 * mo.n ** 2;
       mo.load = W; mo.cool = id.startsWith('RCP') && id.length === 4 ? ccw : 1;
     }
     for (const k of [1, 2]) { const r = m['RCP' + k]; if (r.n > 0.002 && r.n < 0.15 && r.cmd && m['RCPOL' + k].n < 0.8) r.wear = Math.min(1, (r.wear || 0) + 0.02 * dt); }
     const g = turb, bk = { SUT1: c.BK_SUT1, SUT2: c.BK_SUT2, UAT1: c.BK_UAT1, UAT2: c.BK_UAT2, ESA: c.BK_ESA, ESB: c.BK_ESB, DGA: c.BK_DGA, DGB: c.BK_DGB }, swc = clamp(J.SWO.w / 600);
-    elec.step(dt, { offsite: F.LOOP ? 0 : 1, bk, dgCmd: { A: c.DGA, B: c.DGB }, dgSI: s.si, dgFail: { A: F.DGA_F, B: F.DGB_F }, dgCool: { A: swc, B: swc }, genOnline: g.bk, genKV: g.kv, genHz: g.hz, chgr: { A: c.CHGR_A && !F.DCA_F ? 1 : 0, B: c.CHGR_B } });
+    elec.step(dt, { offsite: F.LOOP ? 0 : 1, bk, dgCmd: { A: c.DGA, B: c.DGB }, dgSI: s.si, dgFail: { A: F.DGA_F || s.mt.fail.DGA || jobOn(this, 'DGA') ? 1 : 0, B: F.DGB_F || s.mt.fail.DGB || jobOn(this, 'DGB') ? 1 : 0 }, dgCool: { A: swc, B: swc }, genOnline: g.bk, genKV: g.kv, genHz: g.hz, chgr: { A: c.CHGR_A && !F.DCA_F ? 1 : 0, B: c.CHGR_B } });
 
     this.valves(dt, { pzrP, pzrL, tavg, tref, sgLm, ms, fw, load, running });
 
@@ -131,14 +138,14 @@ export class Plant {
     for (const k of [1, 2]) {
       const sg = N['SG' + k], w = J['UBEND' + k].w, wet = clamp((s['mix' + (k - 1)] - 0.3) / 8.5), q0 = Math.abs(s['qsg' + k] || 0) / 1e9; let qt = 0;
       for (const n of [N['SGA' + k], N['SGB' + k]]) {
-        const UA = 28e6 * (0.4 + 0.6 * Math.min(1, Math.pow(q0, 0.35))) * wet * (1 - 0.95 * (n.A > 0 ? n.A / (n.A + n.Mv + 0.02 * n.Ml) : 0)), Cw = Math.abs(w) * cpw(n.T) * Math.min(1, J['UBEND' + k].ml + 0.5);
+        const UA = 28e6 * foul('SG' + k, 0.3) * (0.4 + 0.6 * Math.min(1, Math.pow(q0, 0.35))) * wet * (1 - 0.95 * (n.A > 0 ? n.A / (n.A + n.Mv + 0.02 * n.Ml) : 0)), Cw = Math.abs(w) * cpw(n.T) * Math.min(1, J['UBEND' + k].ml + 0.5);
         const ue = Cw > 1e4 ? Cw * (Math.exp(Math.min(UA / Cw, 3)) - 1) : 0; // steam in the tubes condenses on them at full effect, with or without through-flow (reflux cooling)
         qt += this.heat(n, sg, Math.max(Math.min(ue, 4 * UA), 0.03 * UA, n.T > sg.T ? 0.6 * UA * (1 - n.lvl) : 0) * (n.T - sg.T), dt);
       }
       s['qsg' + k] = qt;
     }
     // condenser: steam side against circulating water, blanketed by air
-    const cd = N.COND, wcw = Math.max(0, J.CWT.w * J.CWT.ml), fair = 1 / (1 + 4 * Math.max(0, cd.P - cd.pv) / cd.P), Cc = Math.max(wcw, 30) * 4186, UAc = 1.6e8 * N.CWI.lvl * fair;
+    const cd = N.COND, wcw = Math.max(0, J.CWT.w * J.CWT.ml), fair = 1 / (1 + 4 * Math.max(0, cd.P - cd.pv) / cd.P), Cc = Math.max(wcw, 30) * 4186, UAc = 1.6e8 * foul('COND', 0.65) * (jobOn(this, 'COND') ? 0.5 : 1) * N.CWI.lvl * fair;
     this.qCond = this.heat(cd, N.CWO, Cc * (1 - Math.exp(-UAc / Cc)) * (cd.T - N.CWI.T), dt);
     // component cooling chain
     const hx = (h, cn, wh, wc, UA) => { const a = Math.max(wh, 0) * 4200, b = Math.max(wc, 0) * 4200, mn = Math.min(a, b); return mn < 1 ? 0 : mn * (1 - Math.exp(-UA / mn)) * 0.85 * (h.T - cn.T); };
@@ -153,7 +160,7 @@ export class Plant {
     const uncov = N.PZR.lvl < 0.14, v1 = elec.V.B1 ** 2, v2 = Math.max(elec.V.B2, elec.V.ESB) ** 2; if (!uncov) N.PZR.Q += 4e5 * s.act.PZR_HTR * v1 + (s.bu ? 1.0e6 : 0) * v2;
     // feedwater heaters: extraction steam condenses on the feed side, drains cascade to the hotwell
     const ext = (from, to, UA) => { if (!c.FW_HTR || to.lvl < 0.8 || from.T < to.T + 2 || from.Mv < 5) return; const q = UA * (tsat(from.pv) - 4 - to.T) * clamp(this.x.load * 4); if (q > 0) net.bleed(from, to, cd, q, hf(to.T + 4), dt); };
-    ext(N.MSR, N.CDH, 7e7); ext(N.TC, N.FWH, 6e6);
+    const hf_ = foul('HTR', 0.92) * (jobOn(this, 'HTR') ? 0.4 : 1); ext(N.MSR, N.CDH, 7e7 * hf_); ext(N.TC, N.FWH, 6e6);
     // vacuum pumps, steam traps
     if (m.VACP.n > 0.1 && cd.Vg > 1) { net._enth(cd); const f = 3.0 * m.VACP.n * dt / cd.Vg, dA = cd.A * f, dM = cd.Mv * f; cd.A -= dA; cd.M -= dM; cd.U -= dA * CVA * cd.T + dM * cd.hV; }
     J.INLK.x = F.VAC_L ? 1 : c.GLAND ? 0.012 : 0.6; J.GLS.x = c.GLAND ? 1 : 0;
@@ -165,7 +172,7 @@ export class Plant {
 
     // ===== turbine
     const r = clamp(turb.rpm / 1800, 0, 1.15), ur = Math.max(0, 2 * r - r * r), hpj = J.HP, lpj = J.LP;
-    hpj.wex = expansionWork(N.TC.P, N.TC.T, 1 - hpj.ml, N.MSR.P, 0.87) * ur; lpj.wex = expansionWork(N.MSR.P, N.MSR.T, 1 - lpj.ml, cd.P, 0.9) * ur; const pSh = Math.max(0, hpj.w) * hpj.wex + Math.max(0, lpj.w) * lpj.wex;
+    hpj.wex = expansionWork(N.TC.P, N.TC.T, 1 - hpj.ml, N.MSR.P, 0.87 * foul('BLADE', 0.12)) * ur; lpj.wex = expansionWork(N.MSR.P, N.MSR.T, 1 - lpj.ml, cd.P, 0.9 * foul('BLADE', 0.12)) * ur; const pSh = Math.max(0, hpj.w) * hpj.wex + Math.max(0, lpj.w) * lpj.wex;
     turb.step(dt, { pShaft: pSh, Psteam: N.TC.P, Tsteam: N.TC.T, Pexh: cd.P, wet: hpj.w > 1 ? hpj.ml : 0, oilAC: m.TLOP.n, oilDC: m.TLOE.n, ehc: m.EHC.n, tgear: m.TGR.n, coolT: N.CCD.T, latch: pr.T_LATCH ? 1 : 0, trip: pr.T_TRIP || s.ttReq || F.TT ? 1 : 0,
       spdTarget: c.T_SPD, acc: c.T_ACC, loadTarget: c.T_LOAD, loadRate: c.T_RATE, exc: c.EXC, gvolt: c.GEN_V, sync: c.SYNC, bkClose: c.GEN_BK === 2 ? 1 : 0, bkTrip: c.GEN_BK === 0 ? 1 : 0, gridUp: F.LOOP || F.GRID_R ? 0 : 1, gridHz: gd.hz, gvLimit: 0.06, wMin: 0.0015, islandLoad: elec.totalLoad || 3e7 });
     J.GOV.x = turb.gv * turb.sv; s.energy += turb.mw * dt / 3600;
@@ -173,7 +180,7 @@ export class Plant {
     // ===== RCP seals, turbine-driven aux feed, instrument air, containment events
     for (const k of [0, 1]) {
       const inj = J['SEAL' + (k + 1)].w, Tcl = N['CL' + (k + 1)].T, tgt = inj > 0.3 ? 45 : 45 + (Tcl - 45) * (1 - 0.88 * ccw); s.seal[k] += (tgt - s.seal[k]) * dt / 180; if (s.seal[k] > 150) s.sealF[k] = Math.min(1, s.sealF[k] + dt / 1200 * (s.seal[k] - 150) / 60);
-      J['SLK' + (k + 1)].x = Math.max(0.0004, s.sealF[k] * 0.12, k === 0 && F.SEALF ? 0.12 : 0);
+      J['SLK' + (k + 1)].x = Math.max(0.0004, s.sealF[k] * 0.12, Math.max(0, worn['SEAL' + (k + 1)] - 0.3) * 0.04, k === 0 && F.SEALF ? 0.12 : 0);
     }
     const wantT = c.AFPT === 2 || (c.AFPT === 1 && (s.afw || s.si)); J.AFST.x = this.slew('AFST', wantT ? clamp((1.02 - s.aft) * 6, 0.02, 1) : 0, 4, dt); const la = J.AFT1.w * J.AFT1.dpp / 700 + J.AFT2.w * J.AFT2.dpp / 700; s.aft = clamp(s.aft + dt * ((J.AFST.w * (1 - J.AFST.ml) * 2.6e5 - Math.max(0, la) - 3e4 * s.aft ** 2) / Math.max(s.aft, 0.1)) / 2.4e6, 0, 1.2); J.AFT1.n = J.AFT2.n = s.aft;
     s.ia = clamp(s.ia + dt * (0.03 * (m.IAC1.n + m.IAC2.n) - 0.008 - (F.IA_L ? 0.15 : 0)) * (s.ia > 0 ? 1 : 0.5), 0, 8);
@@ -196,7 +203,7 @@ export class Plant {
     // --- pressurizer pressure
     const sp = c.PZR_SP * MW, e = (sp - P) / MW, k = Math.min(1, c.PZR_SP / 8), H = this.station('PZR_HTR', clamp(0.5 + e * 5 / k), dt, 1); void H;
     J.SPRAY.x = this.station('PZR_SPR', clamp((-e / k - 0.15) / 0.35), dt, 4, 0); s.bu = c.PZR_BU === 2 || (c.PZR_BU === 1 && (e / k > 0.17 || (s.bu && e / k > 0.1) || N.PZR.lvl * 100 > this.lvlProg(x.tavg) + 5));
-    for (const i of [1, 2]) { let o = c['PORV' + i]; const po = 'po' + i; if (o === 1) { if (P > 16.2 * MW) s[po] = 1; else if (P < 15.9 * MW) s[po] = 0; o = s[po]; } else o = o === 2 ? 1 : 0; if (!air) o = 0; if (i === 1 && F.PORV_S) o = 1; J['PORV' + i].x = this.slew('PORV' + i, o, 1, dt) * s.act['PBLK' + i]; }
+    for (const i of [1, 2]) { let o = c['PORV' + i]; const po = 'po' + i; if (o === 1) { if (P > 16.2 * MW) s[po] = 1; else if (P < 15.9 * MW) s[po] = 0; o = s[po]; } else o = o === 2 ? 1 : 0; if (!air) o = 0; if (i === 1 && F.PORV_S) o = 1; J['PORV' + i].x = Math.max(this.slew('PORV' + i, o, 1, dt), Math.max(0, (s.mt?.w['PORV' + i] ?? 0) - 0.3) * 0.02) * s.act['PBLK' + i]; }
     if (N.PZR.P > 17.2 * MW) s.psv = 1; else if (N.PZR.P < 16.5 * MW) s.psv = 0; J.PSV.x = this.slew('PSV', s.psv ? 1 : 0, 0.5, dt);
     // --- letdown and charging
     const rhrIn = c.RHR_SRC === 1 && s.act.RHSH > 0.5, iso = !c.LTDN_ISO || s.ci || (s.ltLow = x.pzrL < 13.5 || (s.ltLow && x.pzrL < 18) ? 1 : 0) === 1 || !air;
@@ -270,7 +277,7 @@ export class Plant {
   // ---- breaks, relief tank disc, hydrogen
   accidents(dt, { ctP }) {
     const { net, s, faults: F, core } = this, N = net.N, J = net.J;
-    J.BRKL.x = F.LOCA_L ? this.slew('BRKL', 1, 0.5, dt) : F.LOCA_M ? 0.022 : F.LOCA_S ? 0.0022 : ((s.act.BRKL = 0), 0); J.SGTR.x = F.SGTR ? 1 : 0; J.MSLB.x = F.MSLB ? 1 : 0; J.FWLB.x = F.FWLB ? 1 : 0;
+    J.BRKL.x = F.LOCA_L ? this.slew('BRKL', 1, 0.5, dt) : F.LOCA_M ? 0.022 : F.LOCA_S ? 0.0022 : ((s.act.BRKL = 0), 0); J.SGTR.x = F.SGTR ? 1 : Math.max(0, s.mt.w.SG1 - 0.75) * 0.2; J.MSLB.x = F.MSLB ? 1 : 0; J.FWLB.x = F.FWLB ? 1 : 0;
     if (N.PRT.P > 0.8 * MW && !s.prtBurst) { s.prtBurst = 1; this.say('Pressurizer relief tank rupture disc burst', 1); } J.PRTD.x = s.prtBurst ? 1 : 0;
     const ct = N.CTMT, h2 = ct.Y / 28.8 * 1000 * 1, nAir = ct.A / 0.02896, nSt = ct.Mv / 0.018; this.h2pc = 100 * (ct.Y / 0.02896) / Math.max(nAir + nSt, 1); void h2;
     if (this.ctl.H2REC && this.elec.V.ESA > 0.7) { const b = ct.Y * dt / 2e5; ct.Y -= b; ct.A -= b; ct.U += b / 14.4 * 1.2e8; }
@@ -313,10 +320,11 @@ export class Plant {
     // turbine generator
     T['turb.rpm'] = g.rpm; T['turb.gv'] = g.gv * g.sv * 100; T['turb.vib'] = g.vib; T['turb.brgt'] = g.brgT; T['turb.oilp'] = g.oilP; T['turb.ecc'] = g.ecc; T['turb.diffx'] = g.diffx; T['gen.mw'] = Math.max(0, g.mw); T['gen.mvar'] = g.mvar; T['gen.kv'] = g.kv; T['gen.hz'] = g.hz; T['gen.sync'] = c.SYNC ? g.angle : 0; T['gen.bk'] = g.bk; T['gen.temp'] = g.statorT; T['turb.latched'] = g.latched ? 1 : 0; T['T_LATCH.st'] = T['turb.latched']; T['ROD_SEL.st'] = core.latched ? 1 : 0; T['ROD_MOVE.st'] = c.ROD_MOVE !== 1 ? 1 : 0; T['energy.mwh'] = s.energy;
     const G = s.grid; if (G) { T['grid.hz'] = this.faults.LOOP ? 0 : G.hz; T['grid.load'] = G.load; T['grid.ref'] = G.ref; T['grid.target'] = G.target; T['grid.dev'] = G.dev || 0; T['grid.price'] = G.price || 0; T['sea.t'] = N.SEA.T; if (G.now) { T['wx.temp'] = G.now.temp; T['wx.wind'] = G.now.wind; } T['grid.cash'] = G.cash; T['grid.score'] = G.tOn > 0 ? 100 * G.tOk / G.tOn : 0; T['T_DISP.st'] = c.T_DISP; }
+    if (s.mt) { let lo = 0; for (const id in PARTS) if (id !== 'DISC') lo = Math.max(lo, wearOf(this, id)); T['upkeep.worst'] = 100 * (1 - lo); }
     // annunciators
     const A = (id, v) => this.alarm(id, v), t = this.time, hot = x.tavg > 180, lowest = Math.min(elec.dc.A, elec.dc.B), mot = Object.values(m);
     A('A_GRID', this.faults.LOOP); A('A_ESA', elec.V.ESA < 0.8); A('A_ESB', elec.V.ESB < 0.8); A('A_BUS1', elec.V.B1 < 0.8); A('A_BUS2', elec.V.B2 < 0.8); A('A_DG', !!(elec.dg.A.fault || elec.dg.B.fault)); A('A_DC', lowest < 118); A('A_IA', s.ia < 5.5); A('A_MOTOR', mot.some((o) => o.trip));
-    A('A_CW', T['cw.flow'] < 8000 && N.COND.P < 9e4); A('A_CWAIR', J.CWT.w > 2000 && N.CWI.lvl < 0.9); A('A_CCWF', J.CCR.w < 200); A('A_CCWT', N.CCD.T > 42); A('A_CCWL', N.CCS.lvl < 0.25 || N.CCS.lvl > 0.8); A('A_SW', J.SWO.w < 400);
+    A('A_CW', T['cw.flow'] < 8000 && N.COND.P < 9e4); A('A_CWAIR', J.CWT.w > 2000 && N.CWI.lvl < 0.9); A('A_CCWF', J.CCR.w < 200); A('A_CCWT', N.CCD.T > 42); A('A_CCWL', N.CCS.lvl < 0.25 || N.CCS.lvl > 0.8); A('A_SW', J.SWO.w < 400); A('A_WEAR', T['upkeep.worst'] < 65);
     A('A_SI', s.si); A('A_CTP', x.ctP > 15e3); A('A_CS', s.cs); A('A_CTR', rad > 5); A('A_H2', this.h2pc > 3); A('A_RWST', N.RWST.lvl < 0.3); A('A_VCT', N.VCT.lvl < 0.2 || N.VCT.lvl > 0.85); A('A_LTDT', N.LDL.T > 65); A('A_CHG', J.CHG.w + T['seal.flow'] < 0.6); A('A_ACC', hot && x.pzrP > 7e6 && (!c.ACC_ISO || N.ACC1.P < 4e6 || N.ACC1.lvl < 0.55)); A('A_SUMP', T['ctmt.sump'] > 0.15);
     A('A_PZPH', x.pzrP > 15.95e6); A('A_PZPL', x.pzrP < 14.9e6 && x.pzrP < c.PZR_SP * 1e6 - 0.5e6 && hot); A('A_PZLH', x.pzrL > 70); A('A_PZLL', x.pzrL < 16); A('A_PORV', J.PORV1.x > 0.1 || J.PORV2.x > 0.1 || J.PSV.x > 0.1); A('A_PRT', N.PRT.lvl > 0.88 || N.PRT.lvl < 0.5 || N.PRT.P > 2.5e5); A('A_FLOW', nis > 5 && Math.min(J.RCP1.w, J.RCP2.w) < 4200); A('A_RCPV', m.RCP1.vib > 180 || m.RCP2.vib > 180); A('A_SEAL', Math.max(...s.seal) > 95); A('A_SUBC', T.subcool < 15); A('A_HTUP', Math.abs(s.hr) > 56 && nis < 5 && t > 120); A('A_VLVL', T['rv.lvl'] < 97);
     A('A_TRIP', s.rps); A('A_SRHI', core.cps > 5e4 && !s.srBlk); A('A_PRHI', nis > 103); A('A_OTDT', this.otMargin < 0.05); A('A_SUR', core.sur > 1.2); const up = !s.rps; A('A_TILT', up && nis > 20 && core.tilt > 1.04); A('A_AO', up && nis > 40 && Math.abs(core.ao) > 15); A('A_RIL', up && nis > 20 && core.banks.CD < 20 + 1.3 * nis - 30); A('A_RODDEV', core.rods.some((r) => !s.rps && Math.abs(r.pos - core.banks[r.bank]) > 12)); A('A_TAVG', up && nis > 15 && g.bk && Math.abs(x.tavg - x.tref) > 3); A('A_FUEL', core.failed > 0.005); A('A_CET', cet > 345);

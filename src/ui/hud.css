@@ -201,3 +201,13 @@ dialog.menu::backdrop { background: linear-gradient(90deg, #100a05b8, #100a0530 
 #tip p { margin: 0; padding: 4px 10px 7px; font-size: 13px; line-height: 1.35; border-top: 1px solid var(--cream-d); }
 .season { display: flex; gap: 10px; align-items: center; margin: 12px 0 4px; }
 .season select { font-size: 16px; padding: 5px 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--brown-l); }
+
+.care .purse { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.care .purse b { font: bold 18px var(--mono); }
+.part { padding: 8px 2px 10px; border-bottom: 1px solid var(--cream-d); }
+.part small { display: block; font-size: 13px; line-height: 1.3; color: var(--brown-l); margin: 3px 0; }
+.part .ph { display: flex; justify-content: space-between; gap: 8px; font-weight: bold; } .part .ph b { font-family: var(--mono); }
+.part .meter { height: 7px; background: var(--cream-d); border: 1px solid var(--brown-l); margin: 3px 0; } .part .meter i { display: block; height: 100%; background: #3f7d4d; }
+.part .meter i.worn { background: #c98a1b; } .part .meter i.bad { background: var(--red); }
+.part .row > button { font-size: 13px; } .part .why:empty { display: none; } .part .why { color: var(--ink); }
+.whyrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; } .whyrow .small { font-size: 12px; padding: 2px 8px; min-height: 28px; flex: none; margin-top: 4px; }

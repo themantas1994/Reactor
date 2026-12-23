@@ -11,6 +11,8 @@ gauges, alarms and accidents all come out of the physics.
   equation and synchronising, diesels, batteries, instrument air, condenser vacuum, containment.
 - **Grid:** a regional power system with seasons and weather, wind and solar farms, daily and weekly demand, live frequency, special events and a dispatcher who orders output. You are paid for
   power delivered on schedule. Remote dispatch can move the load for you.
+- **Upkeep:** pumps, turbine, condenser, steam generators, valves, seals and diesels wear with use, and the wear acts through the
+  physics. Repairs cost money and time and take the equipment out of service.
 - **Play:** four starting points, guided procedures from cold shutdown to full power and back, emergency procedures,
   26 malfunctions, saves and rewind, up to 120× time.
 
@@ -27,7 +29,7 @@ npm test
 `npm run ics` regenerates the starting states by operating the plant from standby to full power. Run it after changing the physics.
 
 ## Controls
-Drag to look, WASD to walk, wheel to zoom, 1-7 for panels, 0 or Esc for the seat, Space to pause, P for procedures, G for grid demand, F for malfunctions.
+Drag to look, WASD to walk, wheel to zoom, 1-7 for panels, 0 or Esc for the seat, Space to pause, P for procedures, G for grid demand, M for repairs, F for malfunctions.
 Click a two-position switch to flip it; on others click the left or right half. Drag knobs up and down.
 
 ## Layout

@@ -154,7 +154,7 @@ export class Elec {
     // winding: I^2 heating, fan-assisted cooling
     m.temp += dt * (70 * i * i - (m.temp - 35) * (0.4 + 0.6 * m.n)) / 600;
     // bearing: friction heat against cooling (m.cool: lube / cooling water 0..1)
-    m.brg += dt * (30 * m.n * (1 + 3 * m.wear + m.vib / 300) - (m.brg - 35) * (0.1 + 0.9 * m.cool)) / 120;
+    m.brg += dt * (30 * m.n * (1 + 1.6 * m.wear + m.vib / 900) - (m.brg - 35) * (0.1 + 0.9 * m.cool)) / 120;
     if (m.brg > 95 && m.n > 0.05) m.wear = Math.min(1, m.wear + (m.brg - 95) * 5e-5 * dt);
     const crit = Math.exp(-(((m.n - 0.6) / 0.08) ** 2));
     const vib = m.n * m.n * (25 + 350 * m.wear) + m.n * crit * (50 + 200 * m.wear);
