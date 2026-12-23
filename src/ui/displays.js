@@ -788,7 +788,7 @@ const ramp = (v) => { // relative power 0..1.6
   const a = s[k - 1], b = s[k], f = clamp((v - a[0]) / (b[0] - a[0]), 0, 1);
   return `rgb(${[1, 2, 3].map((j) => Math.round(a[j] + (b[j] - a[j]) * f)).join(',')})`;
 };
-const xeSeen = { t: 0, x: 0, word: '' };
+const xeSeen = { t: -1e9, x: 0, word: '' };
 /** Whether xenon is building or burning away, judged over five simulated minutes. */
 function xeTrend(S) {
   const t = num(S.time), x = -num(S.core?.xenon); if (!Number.isFinite(t + x)) return '';
