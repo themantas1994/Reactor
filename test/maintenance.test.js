@@ -26,3 +26,8 @@ test('leaking fuel is repaired in a cold shutdown', () => {
   const p = run(from('cold'), 1); assert.match(blocker(p, 'CORE', 'replace'), /intact/); for (let i = 0; i < 90; i++) p.core.burst[i * 3] = 1; run(p, 2); assert.ok(p.core.failed > 0.05); assert.equal(startJob(p, 'CORE', 'replace'), ''); p.net.N.CTMT.X = 0.1;
   run(p, 5); p.press('RX_RESET'); run(p, 1); assert.equal(p.s.rps, 1); p.s.mt.jobs[0].end = p.time; run(p, 5); assert.equal(p.core.failed, 0); assert.ok(p.net.N.CTMT.X < 1e-6); p.press('RX_RESET'); run(p, 1); assert.equal(p.s.rps, 0, p.s.tripCause);
 });
+test('after an accident the tanks and the floor can be put right', () => {
+  const p = run(from('standby'), 1), N = p.net.N; p.net.fill(N.RWST, { fill: 0.2, T: 25, ppm: 2400 }); p.net.fill(N.PRT, { fill: 0.98, T: 110, P: 2e5 }); N.CTMT.M += 9e5; N.CTMT.U += 9e5 * 1.3e5; run(p, 5); p.s.si = p.s.cs = 0; assert.ok(p.tags['ctmt.sump'] > 0.8);
+  for (const [id, t] of [['RWST', 'service'], ['SUMP', 'service'], ['DISC', 'replace']]) assert.equal(startJob(p, id, t), '', id); for (const j of p.s.mt.jobs) j.end = p.time; run(p, 20);
+  assert.ok(N.RWST.lvl > 0.9 && p.tags['ctmt.sump'] < 0.1 && N.PRT.lvl < 0.75 && N.PRT.T < 50, `${N.RWST.lvl} ${p.tags['ctmt.sump']} ${N.PRT.lvl}`); assert.deepEqual(finite(p), []); assert.ok(Math.abs(p.tags['ctmt.t'] - 35) < 15);
+});

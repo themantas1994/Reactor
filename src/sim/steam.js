@@ -2,6 +2,8 @@
 import D from './steam-data.js';
 const f64 = (a) => Float64Array.from(a);
 export const TB = { p: f64(D.p.map(Math.log)), rf: f64(D.rf), rg: f64(D.rg), uf: f64(D.uf), ug: f64(D.ug), hf: f64(D.hf), hg: f64(D.hg), sf: f64(D.sf), sg: f64(D.sg), kl: f64(D.kl) };
+// the same curves interleaved by temperature: one cache line per lookup in the hot path
+const NC = 6, TAB = new Float64Array(371 * NC); for (let i = 0; i <= 370; i++) { TAB[i * NC] = TB.rf[i]; TAB[i * NC + 1] = TB.rg[i]; TAB[i * NC + 2] = TB.p[i]; TAB[i * NC + 3] = TB.kl[i]; TAB[i * NC + 4] = TB.uf[i]; TAB[i * NC + 5] = TB.ug[i]; }
 export const TMAX = 370, RW = 461.5, RA = 287, CVA = 718, CPA = 1005, G = 9.81, PATM = 101325;
 
 const lerp = (a, T) => { const t = T <= 0 ? 0 : T >= TMAX ? TMAX - 1e-9 : T; const i = t | 0; return a[i] + (a[i + 1] - a[i]) * (t - i); };
@@ -34,8 +36,7 @@ export function expansionWork(P1, T1, x1, P2, eta) {
 export const S = { P: 0, U: 0, Ml: 0, Mv: 0, Vg: 0, rl: 1000, rg: 1, pv: 0 };
 export function evalState(M, A, V, T) {
   const t = T < 0 ? 0 : T > TMAX ? TMAX : T, i = t >= TMAX ? TMAX - 1 : t | 0, f = t - i;
-  const L = (a) => a[i] + (a[i + 1] - a[i]) * f;
-  const TK = T + 273.15, rf = L(TB.rf), rg = L(TB.rg), ps = Math.exp(L(TB.p)), k = L(TB.kl);
+  const o = i * NC, g = 1 - f, TK = T + 273.15, rf = TAB[o] * g + TAB[o + 6] * f, rg = TAB[o + 1] * g + TAB[o + 7] * f, ps = Math.exp(TAB[o + 2] * g + TAB[o + 8] * f), k = TAB[o + 3] * g + TAB[o + 9] * f;
   // 40·V stands for dissolved gas and pipe elasticity: it rounds the corner where the last bubble collapses
   const a = A * RA * TK + (M > 0.3 * V * rf ? 40 * V : 0), V0 = M / rf, d = V - V0;
   const q = Math.sqrt(d * d + 4 * V0 * k * a);
@@ -44,13 +45,12 @@ export function evalState(M, A, V, T) {
   if (Vg < 0) Vg = 0;
   if (d > 0) Vg = Math.min(V, Vg / (1 - rg / rf));
   let Mv = rg * Vg, over = T - t;
-  let ufT = L(TB.uf) + 9000 * over, ugT = L(TB.ug);
+  let ufT = TAB[o + 4] * g + TAB[o + 10] * f + 9000 * over, ugT = TAB[o + 5] * g + TAB[o + 11] * f;
   if (Mv >= M) { // all vapour, saturated to superheated: real-gas blend between ideal gas and the saturation line
     const x = Math.min(1, M / (V * rg)), Zg = ps / (rg * RW * (t + 273.15));
-    const u0 = (s) => 2375e3 + 1410 * s + 0.25 * s * s;
     const pv = (M / V) * RW * TK * (1 - (1 - Zg) * x);
     S.P = pv + A * RA * TK / V; S.pv = pv; S.Ml = 0; S.Mv = M; S.Vg = V; S.rl = rf; S.rg = Math.max(1e-6, (M + A) / V);
-    S.U = M * (u0(T) + (ugT - u0(t)) * x) + A * CVA * T;
+    S.U = M * (2375e3 + 1410 * T + 0.25 * T * T + (ugT - 2375e3 - 1410 * t - 0.25 * t * t) * x) + A * CVA * T;
     return S;
   }
   if (over > 0) ugT += 1800 * over;
@@ -60,14 +60,17 @@ export function evalState(M, A, V, T) {
   return S;
 }
 /** Temperature for given internal energy; leaves the matching state in S. */
+export const DT = { u: 1, p: 0 }; // dU/dT and dP/dT found while solving
 export function solveT(M, A, V, U, T0) {
-  let T = T0;
-  for (let n = 0; n < 25; n++) {
-    const u1 = evalState(M, A, V, T).U, e = 0.01, u2 = evalState(M, A, V, T + e).U;
-    let c = (u2 - u1) / e; const cmin = 400 * M + 300 * A + 1; if (c < cmin) c = cmin;
-    let dT = (U - u1) / c; if (dT > 40) dT = 40; else if (dT < -40) dT = -40;
-    T += dT; if (T < 0) T = 0; else if (T > 2500) T = 2500;
-    if (Math.abs(dT) < 2e-6) break;
+  let T = T0, c = 0, at = 1e9; const cmin = 400 * M + 300 * A + 1;
+  for (let n = 0; n < 30; n++) {
+    if (Math.abs(T - at) > 0.02 || n > 6) { // slope is only refreshed when the temperature has really moved
+      evalState(M, A, V, T + 0.01); const u2 = S.U, p2 = S.P; evalState(M, A, V, T);
+      c = (u2 - S.U) * 100; DT.u = c > 1 ? c : 1; DT.p = (p2 - S.P) * 100; if (c < cmin) c = cmin; at = T;
+    } else evalState(M, A, V, T);
+    let dT = (U - S.U) / c; if (dT < 2e-6 && dT > -2e-6) return T;
+    if (dT > 40) dT = 40; else if (dT < -40) dT = -40;
+    T += dT; if (T < 0) { if (T - dT <= 0) { evalState(M, A, V, 0); return 0; } T = 0; } else if (T > 2500) { if (T - dT >= 2500) { evalState(M, A, V, 2500); return 2500; } T = 2500; }
   }
   evalState(M, A, V, T);
   return T;

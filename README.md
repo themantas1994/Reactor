@@ -14,7 +14,7 @@ gauges, alarms and accidents all come out of the physics.
 - **Upkeep:** pumps, turbine, condenser, steam generators, valves, seals and diesels wear with use, and the wear acts through the
   physics. Repairs cost money and time and take the equipment out of service.
 - **Play:** four starting points, guided procedures from cold shutdown to full power and back, emergency procedures,
-  26 malfunctions, saves and rewind, up to 120× time.
+  26 malfunctions, saves and rewind, up to 240× time.
 
 It is a generic two-loop plant (2000 MW thermal, about 600 MW electric) built for learning and play, not for training or
 safety analysis.
