@@ -1277,6 +1277,7 @@ export class Room {
         const st = sim.tags[d.id + '.st'];
         text = c.range[sim.ctl[d.id]] ?? '';
         if (st !== undefined) text += ' · ' + ['stopped / closed', 'running / open', 'in transit', 'FAULT / TRIPPED'][st];
+        const why = sim.holding?.(d.id); if (why) text += ' · HELD: ' + why;
       } else if (c.type === 'knob') text = `${(+sim.ctl[d.id]).toFixed(c.range[1] - c.range[0] <= 20 ? 2 : 0)} ${c.range[2]}`;
       else if (c.type === 'ma') text = `${sim.ctl[d.id + '.auto'] ? 'AUTO' : 'MANUAL'} · demand ${Math.round(sim.ctl[d.id])}% · output ${Math.round(sim.tags[d.id + '.out'] ?? 0)}%`;
       else text = 'press';
@@ -1394,7 +1395,7 @@ export class Room {
         const c = CONTROLS[d.id];
         if (c.type === 'sw') {
           const dir = p.button === 2 || p.hit.local.x >= 0 ? 1 : -1;
-          const v = clamp(this.sim.ctl[d.id] + dir, 0, c.range.length - 1);
+          const cur = this.sim.ctl[d.id], v = c.range.length === 2 ? 1 - cur : clamp(cur + dir, 0, c.range.length - 1); // two positions: any click flips it
           if (v !== this.sim.ctl[d.id]) { this.sim.set(d.id, v); this._click(/^(BK_|MSIV|RCP\d)/.test(d.id) ? 'breaker' : 'switch'); }
         } else if (p.button === 2 && (c.type === 'pb' || c.type === 'spring')) {
           const h = this._press(p.hit, 2);

@@ -421,7 +421,7 @@ export function createHud(game) {
           h('span', null, h('b', null, 'Guided startup'), ' Opens the procedure and rings the next control.')),
         h('div', { class: 'row' }, btn('Save and load', () => saves(go)), btn('Settings', () => preferences())),
         h('details', { class: 'help' }, h('summary', null, 'Controls'), h('dl', null, [
-          ['Look around', 'Drag'], ['Walk', 'W A S D or arrows'], ['Zoom', 'Wheel or pinch'], ['Work a switch', 'Click its right half to turn up, left half down'],
+          ['Look around', 'Drag'], ['Walk', 'W A S D or arrows'], ['Zoom', 'Wheel or pinch'], ['Work a switch', 'Click. With three or more positions, click its right or left half'],
           ['Knobs', 'Drag up or down, or use the wheel'], ['Zoom to an instrument', 'Double-click or double-tap'], ['Panels, seat', '1 to 7, 0'],
           ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Menu', 'Esc'],
         ].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])))),

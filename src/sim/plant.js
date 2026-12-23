@@ -42,7 +42,20 @@ export class Plant {
   }
 
   // ---- operator interface
-  set(id, v) { if (!(id in this.ctl)) return; const c = CONTROLS[id]; if (c && c.type === 'pb') { if (v) this.press(id); return; } this.ctl[id] = v; }
+  set(id, v) { if (!(id in this.ctl)) return; const c = CONTROLS[id]; if (c && c.type === 'pb') { if (v) this.press(id); return; }
+    const was = this.ctl[id]; this.ctl[id] = v; if (v > was) { const why = this.holding(id); if (why) this.say(`${c?.label ?? id} held: ${why}`, 2); } }
+  /** Why a control set to open or start is not obeying, in plain words; '' when nothing overrides it. */
+  holding(id) {
+    const { s, ctl: c, m, net } = this, noAir = s.ia < 3 ? 'instrument air is lost' : ''; if (!(c[id] > 0)) return '';
+    const iso = s.fwi ? (s.si ? 'safety injection has isolated feedwater. Press SI RESET' : 'steam generator level is too high. It releases below 80%') : '';
+    const msi = s.msi ? 'steam line isolation is active. Press CTMT ISOL RESET once containment pressure is below 60 kPa' : '';
+    if (/^FWIV/.test(id)) return iso; if (/^(FCV|FBV)/.test(id)) return iso || noAir; if (/^MFP/.test(id) && iso) return iso;
+    if (/^MSIV/.test(id)) return msi || noAir; if (/^MSBV/.test(id)) return msi;
+    if (/^BLDN/.test(id)) return s.afw ? 'auxiliary feed is actuated' : s.ci ? 'containment isolation is active. Press CTMT ISOL RESET' : '';
+    if (id === 'LTDN_ISO') return s.ci ? 'containment isolation is active. Press CTMT ISOL RESET' : s.ltLow ? 'pressurizer level is too low' : noAir;
+    if (id === 'RHR_SRC' && c[id] === 1 && s.act.RHSH < 0.5 && net.N.HL1.P > 3.2 * MW) return 'reactor pressure is above 3.2 MPa';
+    return m[id]?.trip ? `tripped on ${m[id].cause || 'a fault'}. Turn to STOP to reset` : '';
+  }
   press(id) { this.pressed[id] = 1; }
   say(msg, pri = 3) { this.log.push({ t: this.time, msg, pri }); if (this.log.length > 400) this.log.splice(0, 100); }
 

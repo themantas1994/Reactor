@@ -26,7 +26,7 @@ npm test
 
 ## Controls
 Drag to look, WASD to walk, wheel to zoom, 1-7 for panels, 0 or Esc for the seat, Space to pause, P for procedures, F for malfunctions.
-Click the left or right half of a switch to turn it. Drag knobs up and down.
+Click a two-position switch to flip it; on others click the left or right half. Drag knobs up and down.
 
 ## Layout
 `src/sim` physics (runs headless in Node) · `src/ui` room, screens, sound, menus · `tools` build, autopilot, state generator ·

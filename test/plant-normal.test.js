@@ -33,3 +33,7 @@ test('procedures only point at things that exist', () => {
   const p = run(from('full'), 1), screens = ['core', 'rodpos', 'nis', 'primary', 'secondary', 'cooling', 'pzr', 'safety', 'turbine', 'elec', 'trends', 'log'];
   for (const q of PROCEDURES) for (const s of q.steps) { for (const id of [s.ctl ?? []].flat()) assert.ok(id in CONTROLS || id in METERS || id in p.alarms || id in p.tags || screens.includes(id.replace('mimic:', '')) || ['RX'].includes(id), `${q.code}: ${id}`); if (s.done) assert.equal(typeof !!s.done(p), 'boolean'); }
 });
+test('a held feed isolation valve says why, and opens after the reset', () => {
+  const p = from('standby'); run(p, 1); p.press('SI_ACT'); run(p, 5); p.set('FWIV1', 1); run(p, 15); assert.equal(p.s.act.FWIV1, 0); assert.match(p.holding('FWIV1'), /SI RESET/); assert.ok(p.log.some((l) => /FEED ISOLATION 1 held/.test(l.msg)));
+  p.press('SI_RESET'); run(p, 15); assert.equal(p.s.act.FWIV1, 1); assert.equal(p.holding('FWIV1'), '');
+});
