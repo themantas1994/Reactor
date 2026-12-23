@@ -138,7 +138,7 @@ async function boot(data = {}) {
     last = now;
     sim.drive?.(game.started && !game.paused);
     if (game.started && !game.paused) {
-      const speed = sim.speed || 1, h = speed <= 10 ? 0.05 : 0.1, t0 = performance.now(), simT0 = sim.time, budget = Math.max(BUDGET, Math.min(80, real * 500));
+      const speed = sim.speed || 1, h = speed <= 10 ? 0.05 : speed <= 120 ? 0.1 : 0.2, t0 = performance.now(), simT0 = sim.time, budget = Math.max(BUDGET, Math.min(80, real * 500));
       if (!sim.threaded) acc += dt * speed; // otherwise the plant keeps its own time
       try {
         while (acc >= h && performance.now() - t0 < budget) { sim.step(h); acc -= h; }

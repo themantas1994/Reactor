@@ -21,7 +21,7 @@ function post(now) {
 function loop() {
   queued = false; const now = performance.now(), real = Math.min(0.25, (now - last) / 1000); last = now;
   if (!run || now - beat > 1500) { acc = 0; if (dirty && epoch) { dirty = false; saved = 0; post(now); } return again(30); } // no word from the page: it is hidden or busy, so wait for it
-  const h = speed <= 10 ? 0.05 : 0.1; acc = Math.min(acc + real * speed, 0.25 * speed + h);
+  const h = speed <= 10 ? 0.05 : speed <= 120 ? 0.1 : 0.2; acc = Math.min(acc + real * speed, 0.25 * speed + h);
   try { while (acc >= h && performance.now() - now < 20) { p.step(h); acc -= h; } } catch (e) { run = false; postMessage({ k: 'crash', epoch, msg: String(e?.stack || e) }); return again(30); }
   if (performance.now() - sent >= 50) post(performance.now());
   again(acc >= h ? 0 : 6);

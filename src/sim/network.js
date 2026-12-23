@@ -16,7 +16,7 @@ export class Network {
   node(id, o) {
     const n = { id, V: o.V, zb: o.zb ?? 0, H: o.H ?? 1, T: o.T ?? 30, fixed: !!o.fixed, Cm: o.metal ?? 0, UAm: o.ua ?? 0, loss: o.loss ?? 0, pipe: !!o.pipe, amb: 30,
       M: 0, A: 0, U: 0, B: 0, X: 0, Y: 0, P: PATM, Q: 0, sx: 0, sm: 0, su: 0, Tm: o.T ?? 30, Ml: 0, Mv: 0, Vg: 0, rl: 1000, rg: 1, lev: 0, lvl: 0, C: 1e5, pv: 0,
-      k_P: 0, k_pv: 0, k_Ml: 0, k_Mv: 0, k_Vg: 0, k_rl: 0, k_rg: 0, k1: 0, k2: 0, k3: 0, k4: 0, q0: 0, p: 0, rf0: 0, rgv: 0, M0: 0, A0: 0, U0: 0, T0: 0, dM: 0, dA: 0, dU: 0, ol: 0, og: 0, sl: 1, sg: 1, Mn: 0, An: 0, Un: 0, Pn: 0, F: 0, floor: 200, uL: 0, hV: 0, cb: 0, cx: 0, cy: 0, PM: 0, PA: 0, PT: 0, UT: 1, UM: 0, UA: 0, i: -1 };
+      k_P: 0, k_pv: 0, k_Ml: 0, k_Mv: 0, k_Vg: 0, k_rl: 0, k_rg: 0, k1: 0, k2: 0, k3: 0, k4: 0, q0: 0, p: 0, rf0: 0, rgv: 0, M0: 0, A0: 0, U0: 0, T0: 0, dM: 0, dA: 0, dU: 0, ol: 0, og: 0, sl: 1, sg: 1, Mn: 0, An: 0, Un: 0, Pn: 0, F: 0, floor: 200, uL: 0, hV: 0, cb: 0, cx: 0, cy: 0, PM: 0, PA: 0, PT: 0, solid: false, Us: 0, UT: 1, UM: 0, UA: 0, i: -1 };
     this.fill(n, o); this.nodes.push(n); this.N[id] = n;
     return n;
   }
@@ -49,7 +49,7 @@ export class Network {
     const dz = o.dz ?? D, zf = (n, f) => { const d = Math.min(dz, n.H); return n.zb + d / 2 + f * (n.H - d); };
     const j = { id, a: na, b: nb, za: zf(na, o.za ?? 0), zb: zf(nb, o.zb ?? 0), Da: Math.min(dz, na.H), Db: Math.min(dz, nb.H), A, L: o.L ?? 10,
       K: (o.K ?? 2) + 0.015 * (o.L ?? 10) / D, Cv: o.Cv ?? 1.6 * A, x: o.x ?? 1, check: !!o.check, pump: o.pump || null, n: 0, ex: o.ex ?? 0, choke: !!o.choke, turb: o.turb ?? 0,
-      wex: 0, w: 0, s: 0, rho: 1000, hw: 0, dir: true, G: 0, Gb: 0, fl: 1, ml: 0, mv: 0, ma: 0, h: 0, ha: 0, dpp: 0, cav: 1, w0: 0, scale: 1 };
+      wex: 0, w: 0, s: 0, rho: 1000, hw: 0, dir: true, G: 0, Gb: 0, fl: 1, ml: 0, mv: 0, ma: 0, h: 0, ha: 0, dpp: 0, hd: 0, cav: 1, w0: 0, scale: 1 };
     if (b === 'ATM') j.zb = j.za; else if (a === 'ATM') j.za = j.zb; // vents open to air right where they are
     this.juncs.push(j); this.J[id] = j; this.lu = null;
     return j;
@@ -108,6 +108,7 @@ export class Network {
     } else n.hV = hgT(T);
   }
   _flow(j, dt, it) {
+    if (j.x < 1e-4) { j.w = j.G = j.Gb = j.dpp = 0; return; }
     // upstream side follows last step's direction, so trial iterations cannot leave the wrong donor behind;
     // from rest it is chosen on the first passes, then held so a near-zero flow cannot hunt between two fluids
     const a = j.a, b = j.b, fwd = j.pump && j.check && j.n > 0.05 ? true : j.w0 !== 0 ? j.w0 > 0 : it < 2 ? this._dpStatic(j) >= 0 : j.dir, wp = j.w, sp = j.s;
@@ -115,7 +116,6 @@ export class Network {
     if (fwd) this._donor(j, a, j.za, j.Da); else this._donor(j, b, j.zb, j.Db);
     const pa = a.p + a.rl * G * Math.max(0, a.lev - j.za), pb = b.p + b.rl * G * Math.max(0, b.lev - j.zb);
     j.Gb = -1;
-    if (j.x < 1e-4) { j.w = 0; j.G = j.Gb = 0; return; }
     const n = fwd ? a : b, rho = Math.max(j.rho, 1e-3);
     if (j.turb) { // Stodola ellipse: flow set by inlet state and pressure ratio
       const r = clamp(b.p / a.p, 0, 1), q = 1 - r * r, k = j.turb * j.x;
@@ -197,22 +197,22 @@ export class Network {
         n.Pn = P; n.k_P = P; n.k_pv = S.pv; n.k_Ml = S.Ml; n.k_Mv = S.Mv; n.k_Vg = S.Vg; n.k_rl = S.rl; n.k_rg = S.rg;
         n.PT = DT.p; n.C = n.UT = DT.u;
         n.F = P - n.p;
-        let solid = false;
+        n.solid = false; n.Us = u0;
         if (n.M0 > 0.95 * n.V * n.rf0) { // nearly solid: pressure hangs on grams of water, so compare masses at the trial pressure instead
           const ps = psat(n.T), y = n.p - ps;
           if (y > 100) {
             const rf = rhof(n.T), kl = klT(n.T), a = (A * RA * (n.T + 273.15) + 40 * n.V) / y, vg = Math.min(a, n.V), q = 1 - n.rg / rf;
             const Ms = (n.V - vg) * rf * (1 + kl * y) + vg * n.rgv, C = n.V * rf * kl + rf * q * vg / y;
-            n.F = (M - Ms) / C; n.PM = 1 / C; n.UM = n.uL; n.PT = -n.V * (rhof(n.T + 0.5) - rhof(n.T - 0.5)) / C; n.PA = RA * (n.T + 273.15) * rf / y / C; n.UA = CVA * n.T; n.floor = ps + 0.25 * y; solid = true;
+            n.F = (M - Ms) / C; n.PM = 1 / C; n.UM = n.uL; n.PT = -n.V * (rhof(n.T + 0.5) - rhof(n.T - 0.5)) / C; n.PA = RA * (n.T + 273.15) * rf / y / C; n.UA = CVA * n.T; n.floor = ps + 0.25 * y; n.solid = true;
           } else n.floor = 200;
         } else n.floor = 200;
-        if (!solid) {
-          const eM = Math.max(1e-6, M * 1e-6), eA = 1e-5 * n.V + A * 1e-6;
-          evalState(M + eM, A, n.V, n.T); n.PM = (S.P - P) / eM; n.UM = (S.U - u0) / eM; evalState(M, A + eA, n.V, n.T); n.PA = (S.P - P) / eA; n.UA = (S.U - u0) / eA;
-        }
         const r = Math.abs(n.F) / (n.floor > 200 ? 2000 + 4e-4 * n.p : 100 + 2e-4 * Math.abs(n.p)); if (r > worst) worst = r;
       }
       if (worst < 1 && it > 0) break;
+      for (const n of this.act) if (!n.solid) { // slopes for the next pass
+        const M = n.Mn, A = n.An, P = n.Pn, u0 = n.Us, eM = Math.max(1e-6, M * 1e-6), eA = 1e-5 * n.V + A * 1e-6;
+        evalState(M + eM, A, n.V, n.T); n.PM = (S.P - P) / eM; n.UM = (S.U - u0) / eM; evalState(M, A + eA, n.V, n.T); n.PA = (S.P - P) / eA; n.UA = (S.U - u0) / eA;
+      }
       const a = this.lu, b = this.rhs; a.fill(0);
       for (const n of this.act) { a[n.i * m + n.i] = 1; b[n.i] = n.F; }
       for (const j of J) {

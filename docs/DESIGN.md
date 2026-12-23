@@ -16,8 +16,8 @@ modules; tags use the display units in `catalog.js`.
 sim.ctl    {id: value}      operator control positions, ids in catalog.js   sim.set(id, v) / sim.press(id) (pb)
 sim.tags   {tag: number}    everything displayable; catalog meters, `${ctl}.st`, `${ma}.out`
 sim.alarms {id: 0 clear | 1 new (fast flash, horn) | 2 acknowledged (steady) | 3 cleared, needs reset (slow flash)}
-sim.time   seconds simulated      sim.speed  1|2|5|10|30|60|120      sim.log [{t, msg, pri}] newest last
-sim.step(dt)   advance dt (<=0.1 s)     sim.save() -> plain JSON     sim.load(obj)
+sim.time   seconds simulated      sim.speed  1|2|5|10|30|60|120|240      sim.log [{t, msg, pri}] newest last
+sim.step(dt)   advance dt (<=0.1 s; 0.2 at 240x)     sim.save() -> plain JSON     sim.load(obj)
 sim.faults {id: 0|1}   malfunctions, see src/sim/faults.js
 sim.net    fluid network   sim.core   sim.elec   sim.turb
 ```

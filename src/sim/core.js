@@ -115,7 +115,7 @@ export class Core {
     this.S.fill(1); this.hist.fill(1); this.tf.fill(60); this.tc.fill(60);
     this.n = 1e-9; this.C = BETAI.map((b, g) => b * this.n / (GEN * LAMI[g]));
     this.D = DF.map(() => 0);
-    this.rate = 0; this.tShape = 0; this.tTh = 0; this.eTh = 0; this.num = 1; this.quadRef = 1;
+    this.rate = 0; this.tShape = this.tSlow = this.still = 0; this.tTh = 0; this.eTh = 0; this.num = 1; this.quadRef = 1;
     this.h2 = 0; this.rel = 0;
     this.inp = { Tin: 60, flow: 0, P: 15.5e6, Tsat: 344.8, boron: 2200, cool: [0, 1, 2].map(() => ({ T: 60, cov: 1, rho: 990 })) };
     // reference shape (ARO, uniform hot) to normalise the excore detectors
@@ -502,7 +502,7 @@ export class Core {
     }
     this.n = this.nbar = n;
     this.C = BETAI.map((b, g) => b * n / (GEN * LAMI[g]));
-    this.rate = 0; this.tShape = 0; this.tTh = this.eTh = 0;
+    this.rate = 0; this.tShape = this.tSlow = 0; this.tTh = this.eTh = 0;
     this._nodeK(inp);
     this._tally();
     this._outputs();
@@ -538,10 +538,12 @@ export class Core {
     if (!(dt > 0)) return;
     this.inp = inp;
     this._fall(dt);
-    if (this.rodDirty) this._rodFrac();
+    if (this.rodDirty) { this._rodFrac(); this.still = 0; } else this.still += dt;
     // node feedback and heat transfer run every 0.1 s of sim time (every step when near prompt)
     this.tTh += dt;
-    const due = this.tTh >= 0.1 - 1e-9 || this.rho > 0.3 * BETA;
+    // (0.2 s while power is steady and no rod is moving: fuel answers over seconds)
+    const calm = (this.latched ? this.n > 0.02 : this.rho < -0.01) && Math.abs(this.rate) < 0.002 && this.still > 0.5 && this.tClad < 450;
+    const due = this.tTh >= (calm ? 0.2 : 0.1) - 1e-9 || this.rho > 0.3 * BETA;
     if (due) this._nodeK(inp);
     this._kinetics(dt);
     this._decayStep(dt, this.nbar);
@@ -553,9 +555,12 @@ export class Core {
     }
     this.tShape += dt;
     if (this.tShape >= 0.2 - 1e-9) {
-      this._poisons(this.tShape, this.n);
-      this._history(this.tShape, this.n);
-      this._tally();
+      this.tSlow += this.tShape;
+      if (this.tSlow >= 2 - 1e-9 || this.tClad > 600 || Math.abs(this.rate) > 0.01) { // xenon and decay heat change over hours
+        this._poisons(this.tSlow, this.n);
+        this._history(this.tSlow, this.n);
+        this._tally(); this.tSlow = 0;
+      }
       this._shape(2, 1.4);
       this._shapeDerived();
       this.tShape = 0;
@@ -566,7 +571,7 @@ export class Core {
   // ---------------- persistence ----------------
   save() {
     const o = {
-      n: sig(this.n), C: arr(this.C), D: arr(this.D), rate: sig(this.rate), tShape: sig(this.tShape), tTh: sig(this.tTh), eTh: sig(this.eTh),
+      n: sig(this.n), C: arr(this.C), D: arr(this.D), rate: sig(this.rate), tShape: sig(this.tShape), tSlow: sig(this.tSlow), tTh: sig(this.tTh), eTh: sig(this.eTh),
       lambda: sig(this.lambda), num: sig(this.num), latched: this.latched,
       banks: Object.fromEntries(BANKS.map(b => [b, sig(this.banks[b])])),
       rods: this.rods.map(r => [sig(r.pos), sig(r.v), r.stuck ? 1 : 0, r.dropped ? 1 : 0]),
@@ -580,7 +585,7 @@ export class Core {
     for (const k of NODE_ARRAYS) this[k].set(o[k]);
     this.n = this.nbar = o.n;
     this.C = o.C.slice(); this.D = o.D.slice();
-    this.rate = o.rate; this.tShape = o.tShape; this.tTh = o.tTh; this.eTh = o.eTh; this.lambda = o.lambda; this.num = o.num;
+    this.rate = o.rate; this.tShape = o.tShape; this.tSlow = o.tSlow ?? 0; this.still = 0; this.tTh = o.tTh; this.eTh = o.eTh; this.lambda = o.lambda; this.num = o.num;
     this.latched = o.latched;
     Object.assign(this.banks, o.banks);
     o.rods.forEach(([pos, v, st, dr], i) => Object.assign(this.rods[i], { pos, v, stuck: !!st, dropped: !!dr }));

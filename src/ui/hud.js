@@ -10,7 +10,7 @@ import { FAULTS } from '../sim/faults.js';
 import { store } from './store.js';
 import css from './hud.css';
 
-const SPEEDS = [1, 2, 5, 10, 30, 60, 120];
+const SPEEDS = [1, 2, 5, 10, 30, 60, 120, 240];
 const STARTS = [
   ['cold', 'Cold shutdown', 'Start everything from empty pipes.', /./],
   ['standby', 'Hot standby', 'At temperature and pressure, ready to go critical.', /critical|standby|reactor start/i],
