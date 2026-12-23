@@ -11,7 +11,7 @@ import { createHud } from './hud.js';
 import { store } from './store.js';
 
 const AUTO_EVERY = 300, AUTO_KEEP = 12; // sim seconds, entries
-const BUDGET = 14; // ms of physics per frame
+const BUDGET = 14; // ms of physics per frame at 60 fps; slower displays get up to half of each frame
 
 const loading = document.getElementById('loading');
 function fail(msg) {
@@ -134,10 +134,10 @@ function boot(data = {}) {
     const real = Math.max(0, (now - last) / 1000), dt = Math.min(0.25, real);
     last = now;
     if (game.started && !game.paused) {
-      const speed = sim.speed || 1, h = speed <= 10 ? 0.05 : 0.1, t0 = performance.now(), simT0 = sim.time;
+      const speed = sim.speed || 1, h = speed <= 10 ? 0.05 : 0.1, t0 = performance.now(), simT0 = sim.time, budget = Math.max(BUDGET, Math.min(80, real * 500));
       acc += dt * speed;
       try {
-        while (acc >= h && performance.now() - t0 < BUDGET) { sim.step(h); acc -= h; }
+        while (acc >= h && performance.now() - t0 < budget) { sim.step(h); acc -= h; }
       } catch (e) {
         console.warn('physics step failed', e);
         acc = 0;

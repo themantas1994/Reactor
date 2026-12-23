@@ -15,3 +15,7 @@ test('remote dispatch carries the reactor through a night reduction', () => {
   const p = from('full', [], { T_DISP: 1 }); run(p, 5); const g = p.s.grid; g.evNext = 1e9; g.target = 450; g.nextLook = 1e9; run(p, 3000);
   assert.equal(p.s.rps, 0, p.s.tripCause); assert.ok(Math.abs(p.tags['gen.mw'] - 450) < 15, 'MW ' + p.tags['gen.mw']); assert.ok(p.tags['pwr.th'] < 1700, 'thermal ' + p.tags['pwr.th']); assert.ok(p.tags['grid.score'] > 80, 'score ' + p.tags['grid.score']);
 });
+test('a unit that has just synchronised is not charged while it comes up', () => {
+  const g = newGrid(); let t = 0; const go = (s, mw) => { for (let i = 0; i < s; i++) { t++; stepGrid(g, 1, { t, mw, bk: 1, connected: 1, house: 30 }, () => {}); } };
+  go(1800, 80); assert.ok(g.cash > 0 && Math.abs(g.dev) < 1 && g.tOn === 0); go(60, 590); assert.equal(g.start, 0); go(3600, 300); assert.ok(g.dev < -100 && g.tOk < g.tOn);
+});

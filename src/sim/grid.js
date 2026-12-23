@@ -37,9 +37,12 @@ export function stepGrid(g, dt, inp, say) {
     if (Math.abs(want - now) >= 30 || (want !== now && (want === UNIT_MAX || want === UNIT_MIN))) { g.next = { mw: want, at: t + (g.ev ? 120 : 600) }; if (on) say(`DISPATCH: Go to ${want} MW at ${RAMP} MW per minute, starting ${clock(g.next.at)}.`, 2); }
   }
   if (g.next && t >= g.next.at) { g.target = g.next.mw; g.next = null; }
-  if (on && !g.on) { g.ref = Math.max(0, mw); say(Math.abs(g.target - mw) <= BAND ? `DISPATCH: Unit 1 is on schedule. Hold ${g.target} MW.` : `DISPATCH: Unit 1 is on the grid. Go to ${g.target} MW at ${RAMP} MW per minute.`, Math.abs(g.target - mw) <= BAND ? 3 : 2); }
+  if (on && !g.on) { g.ref = Math.max(0, mw); g.start = Math.abs(g.target - mw) > BAND ? t : 0; say(Math.abs(g.target - mw) <= BAND ? `DISPATCH: Unit 1 is on schedule. Hold ${g.target} MW.` : `DISPATCH: Unit 1 is on the grid. Come up to ${g.target} MW when your procedures allow. No charges until you get there.`, Math.abs(g.target - mw) <= BAND ? 3 : 2); }
   if (!on && g.on) say('DISPATCH: We have lost Unit 1. Other stations are covering.', 2);
-  g.on = on; if (on) g.ref += clamp(g.target - g.ref, -RAMP * dt / 60, RAMP * dt / 60); else g.ref = 0;
+  g.on = on; if (!on) g.start = 0;
+  if (g.start && (mw >= g.target - BAND || t - g.start > 4 * 3600)) { g.start = 0; g.ref = mw; say('DISPATCH: Start-up complete. You are on the schedule now.', 3); }
+  if (g.start) g.ref = Math.max(0, mw); // a unit coming up sets its own pace
+  else if (on) g.ref += clamp(g.target - g.ref, -RAMP * dt / 60, RAMP * dt / 60); else g.ref = 0;
   // --- frequency: rotating inertia, governors on 5% droop, load that sags with frequency, slow secondary control
   g.noise += (-g.noise / 300) * dt + 2.2 * Math.sqrt(dt) * (rnd(g) + rnd(g) - 1);
   g.load = PEAK * shape(t) + (g.ev?.mw ?? 0) * Math.min(1, (t - (g.ev ? g.ev.end - g.ev.dur * 3600 : 0)) / 20) + g.noise;
@@ -49,7 +52,7 @@ export function stepGrid(g, dt, inp, say) {
   const gen = g.base + g.agc + g.gov + actual, bal = gen - g.load * (1 + 0.015 * df); g.hz = clamp(g.hz + bal / (2 * 5 * CAP) * 60 * dt, 57, 63); g.out = gen;
   // --- money and score, per simulated second
   const p = price(g, t) / 3600, dev = actual - g.ref; g.dev = on ? dev : 0; g.price = p * 3600;
-  if (on) { const mwh = Math.max(0, actual); g.cash += (mwh * (p - 7 / 3600) - Math.max(0, Math.abs(dev) - BAND) * p * 0.8) * dt; g.sold += mwh * dt / 3600; g.tOn += dt; if (Math.abs(dev) <= BAND) g.tOk += dt; }
+  if (on) { const mwh = Math.max(0, actual); g.cash += (mwh * (p - 7 / 3600) - Math.max(0, Math.abs(dev) - BAND) * p * 0.8) * dt; g.sold += mwh * dt / 3600; if (!g.start) { g.tOn += dt; if (Math.abs(dev) <= BAND) g.tOk += dt; } }
   else g.cash -= house * p * dt;
 }
 export const clock = (t) => { const m = Math.floor((((t + H0) % DAY + DAY) % DAY) / 60); return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };

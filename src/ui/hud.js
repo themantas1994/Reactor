@@ -298,7 +298,7 @@ export function createHud(game) {
         h('p', { class: 'note' }, 'Remote dispatch moves the turbine load for you. You still look after the reactor: keep rods in AUTO and trim with boron. You are paid for what you deliver, less a charge when you are more than 25 MW off schedule. While off line you buy your own electricity.'));
       drawerBody.replaceChildren(page);
     }
-    const say = !g.on ? `When you are synchronised we would like ${g.target} MW.` : g.next ? `Go to ${g.next.mw} MW from ${clockAt(g.next.at)}, 5 MW per minute.` : Math.abs(g.target - g.ref) > 1 ? `Moving to ${g.target} MW. You should be passing ${Math.round(g.ref)} MW now.` : `Hold ${g.target} MW.`;
+    const say = !g.on ? `When you are synchronised we would like ${g.target} MW.` : g.start ? `Come up to ${g.target} MW at your own pace. The schedule starts when you get there.` : g.next ? `Go to ${g.next.mw} MW from ${clockAt(g.next.at)}, 5 MW per minute.` : Math.abs(g.target - g.ref) > 1 ? `Moving to ${g.target} MW. You should be passing ${Math.round(g.ref)} MW now.` : `Hold ${g.target} MW.`;
     setText(page.querySelector('.speech'), `“${g.ev ? g.ev.msg + '. ' : ''}${say}”`);
     SCREENS.grid.draw(page.querySelector('canvas').getContext('2d'), sim, 0);
     page.querySelector('dl').replaceChildren(...[['Difference from schedule', g.on ? `${Math.round(g.dev) || 0} MW` : 'off line'], ['Price now', `$${Math.round(g.price || 0)} per MWh`], ['Energy sold', `${Math.round(g.sold)} MWh`], ['On schedule', g.tOn ? `${Math.round(100 * g.tOk / g.tOn)}% of the time` : 'no time on line yet'], ['Account', money(g.cash)]].flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]));

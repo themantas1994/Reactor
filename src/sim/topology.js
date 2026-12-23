@@ -21,7 +21,7 @@ export function buildNetwork() {
   }
   N('PZR', { V: 28.3, zb: 9, H: 12.5, fill: 0.3, T: 226, air: 0, ppm: b0, metal: 3e7, ua: 1.5e5, loss: 90 });
   N('PRT', { V: 36, zb: -6, H: 3, fill: 0.7, T: 35, P: 1.2e5 });
-  for (const k of [1, 2]) N('ACC' + k, { V: 38, zb: 9, H: 6, fill: 0.65, T: 35, P: 4.5e6, ppm: 2400 });
+  for (const k of [1, 2]) N('ACC' + k, { V: 38, zb: 9, H: 6, fill: 0.65, T: 35, P: 4.5e6, ppm: 2400, metal: 2.5e7, ua: 1.5e5 });
   N('RWST', { V: 1300, zb: 2, H: 14, fill: 0.95, T: 25, ppm: 2400 });
   N('CTMT', { V: 37000, zb: -8, H: 45, T: 35, metal: 6e8, ua: 3e5 });
   // --- chemical & volume control, safeguards

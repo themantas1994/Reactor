@@ -1268,7 +1268,7 @@ function drawGrid(ctx, S) {
   const g = S.s?.grid; if (!g) { text(ctx, 'NO LINK TO DISPATCH', 512, 400, 22, C.dim, 'center'); return; }
   const t = num(S.time), mw = Math.max(0, num(S.tags?.['gen.mw']) || 0), off = !g.on, bad = Math.abs(g.dev || 0) > BAND, ok = '#4fd46a', big = (x, l, v, u, c) => { text(ctx, l, x, 72, 18, C.text); text(ctx, v, x, 112, 44, c); text(ctx, u, x, 146, 17, C.dim); };
   big(30, 'SCHEDULE NOW', off ? 'OFF LINE' : g.ref.toFixed(0), off ? 'not synchronised' : 'MW', off ? C.dim : '#ffffff'); big(300, 'YOUR OUTPUT', mw.toFixed(0), 'MW', off ? C.dim : bad ? C.amber : ok); big(500, 'DIFFERENCE', off ? '---' : (Math.round(g.dev) > 0 ? '+' : '') + (Math.round(g.dev || 0) || 0), `band +/-${BAND} MW`, off ? C.dim : bad ? C.amber : ok); big(740, 'GRID FREQUENCY', num(g.hz).toFixed(2), 'Hz', Math.abs(g.hz - 60) > 0.05 ? C.amber : ok);
-  text(ctx, g.next ? `NEXT ORDER   ${g.next.mw} MW FROM ${clock(g.next.at)}` : `ORDER   HOLD ${g.target} MW`, 30, 190, 24, g.next ? C.amber : '#ffffff');
+  text(ctx, g.start ? `START-UP   COME UP TO ${g.target} MW AT YOUR OWN PACE` : g.next ? `NEXT ORDER   ${g.next.mw} MW FROM ${clock(g.next.at)}` : `ORDER   HOLD ${g.target} MW`, 30, 190, 24, g.next ? C.amber : '#ffffff');
   if (g.ev) text(ctx, g.ev.msg.toUpperCase(), 30, 222, 18, C.amber);
   // 24 h plan for this unit, with a bright line at now
   const X = 70, Y = 262, W = 920, Hh = 300, t0 = t - 4 * 3600, px = (s) => X + (s - t0) / 86400 * W, py = (m) => Y + Hh - m / 700 * Hh;
