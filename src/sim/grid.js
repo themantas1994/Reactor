@@ -29,8 +29,8 @@ const EVENTS = [
 export function stepGrid(g, dt, inp, say) {
   const { t, mw, house } = inp, on = inp.bk && inp.connected ? 1 : 0;
   // --- special events
-  if (!g.ev && t > g.evNext) { const e = EVENTS[Math.floor(rnd(g) * EVENTS.length)]; g.ev = { ...e, end: t + e.dur * 3600 }; g.nextLook = 0; say('DISPATCH: ' + e.msg + '.', 2); }
-  if (g.ev && t > g.ev.end) { g.ev = null; g.evNext = t + (5 + 9 * rnd(g)) * 3600; g.nextLook = 0; say('DISPATCH: Grid back to normal schedule.', 3); }
+  if (!g.ev && t > g.evNext) { const e = EVENTS[Math.floor(rnd(g) * EVENTS.length)]; g.ev = { ...e, end: t + e.dur * 3600 }; g.nextLook = 0; if (on) say('DISPATCH: ' + e.msg + '.', 2); }
+  if (g.ev && t > g.ev.end) { g.ev = null; g.evNext = t + (5 + 9 * rnd(g)) * 3600; g.nextLook = 0; if (on) say('DISPATCH: Grid back to normal schedule.', 3); }
   // --- schedule: looked at every 30 min, changed only when it matters, with ten minutes' notice
   if (t >= g.nextLook) {
     g.nextLook = t + 1800; const want = g.ev ? g.ev.target : plan(t + 2400), now = g.next?.mw ?? g.target;

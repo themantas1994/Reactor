@@ -24,7 +24,7 @@ export const PROCEDURES = [
     { text: 'Above 7 MPa, open the accumulator isolation.', ctl: 'ACC_ISO', done: all(ge('pzr.p', 7), c('ACC_ISO', 1)), why: 'The accumulators hold borated water at 4.5 MPa. If a pipe breaks, they empty into the reactor with no pumps at all.' },
     { text: 'Hold the heatup rate under 28 °C per hour if you want to be kind to the vessel. 56 is the alarm.', ctl: 'heatrate', why: 'Thick steel heated quickly is hot inside and cold outside, and that stress uses up its life.' },
     { text: 'Reach 288 °C average. The atmospheric relief valves will hold it there.', ctl: ['tavg', 'ARV1', 'ARV2'], done: ge('tavg', 286) },
-    { text: 'Use an auxiliary feed pump to keep both steam generators near 50%.', ctl: ['AFP1', 'AFP2', 'AFV1', 'AFV2'], done: all(ge('sg1.lvl', 35), ge('sg2.lvl', 35), ge('tavg', 280)) },
+    { text: 'Keep both steam generators between 35% and 70%: open blowdown if level climbs, use an auxiliary feed pump if it falls.', why: 'Water swells by a third between cold and hot, so level rises on its own while you heat up.', ctl: ['BLDN1', 'BLDN2', 'AFP1', 'AFP2', 'sg1.lvl'], done: all(ge('sg1.lvl', 35), ge('sg2.lvl', 35), ge('tavg', 280)) },
   ] },
   { id: 'secondary', code: 'GOP-2', group: 'Starting up', title: 'Fill and warm the steam side', intro: 'Every pipe on the right-hand display starts empty. Fill them in order, from the sea to the steam generators.', steps: [
     { text: 'Open the waterbox vent, start circulating pump 1, then pump 2.', ctl: ['CW_VENT', 'CWP1', 'CWP2'], done: all(ge('CWP1.n', 0.9), ge('CWP2.n', 0.9)) },
