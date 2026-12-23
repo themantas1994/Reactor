@@ -57,6 +57,6 @@ Fields: `V{bus}` per-unit, `f{bus}` Hz, `P{bus}` W, `dc{A,B}` volts, `dg{A,B}` `
 acc 0|1|2, loadTarget MW, loadRate MW/min, exc 0|1, gvolt %, sync 0|1, bkClose, bkTrip, gridUp 0|1, gridHz }`.
 Fields: `rpm, gv` 0..1 governor valve, `sv` 0..1 stop valve, `latched, tripCause, vib, brgT, oilP, ecc, tRotor, tCase, diffx, mw, mvar, kv, hz, angle` (synchroscope deg), `bk` 0|1, `statorT, damaged`.
 
-**UI** (`src/ui/`): `room.js` 3D room built from PANELS/ALARMS; `displays.js` canvas screens; `audio.js` WebAudio; `hud.js` menus, binder; `main.js` wiring.
+**UI** (`src/ui/`): `room.js` 3D room built from PANELS/ALARMS; `displays.js` canvas screens; `audio.js` WebAudio; `hud.js` menus, binder; `main.js` wiring. `worker.js` runs the plant in its own thread; `threaded.js` is the page's copy of it, refreshed about 20 times a second. Menus change a plant only through `sim.act()` (`src/sim/actions.js`), so changes reach the thread. `?onethread` turns it off.
 `displays.js` exports `SCREENS = { id: {title, w, h, draw(ctx, sim, t)} }`; ids: `primary` (RCS+CVCS+ECCS piping mimic with live fill, colour=temperature),
 `secondary` (steam/feed/condenser mimic), `cooling`, `core` (assembly power map + axial + rods), `rodpos`, `trends`, `nis`, `elec` one-line, `pzr`, `safety` (critical safety functions), `turbine`, `log`.

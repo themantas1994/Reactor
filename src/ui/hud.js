@@ -2,8 +2,8 @@
 // malfunctions, outcome report, settings and saves, tooltip.
 import { helpFor } from './help.js';
 import { SCREENS } from './displays.js';
-import { clock as clockAt, setSeason } from '../sim/grid.js';
-import { PARTS, CREWS, CREDIT, RATES, wearOf, jobOn, blocker, startJob, costOf } from '../sim/maintenance.js';
+import { clock as clockAt } from '../sim/grid.js';
+import { PARTS, CREWS, CREDIT, RATES, wearOf, jobOn, blocker, costOf } from '../sim/maintenance.js';
 import { season, SEASONS } from '../sim/weather.js';
 import { PANELS, CONTROLS, METERS } from '../sim/catalog.js';
 import { FAULTS } from '../sim/faults.js';
@@ -299,7 +299,7 @@ export function createHud(game) {
       const chart = h('canvas', { width: 1024, height: 768, role: 'img', 'aria-label': 'Plan for the next day' });
       page = h('div', { class: 'grid' }, h('p', { class: 'speech', role: 'status' }), chart, h('p', { class: 'weather' }), h('dl'),
         btn('', () => { sim.set('T_DISP', sim.ctl.T_DISP ? 0 : 1); renderGrid(); }, { class: 'primary' }),
-        h('label', { class: 'season' }, 'Season ', h('select', { id: 'season', onchange: e => { setSeason(sim.s.grid, e.target.value, sim.time); renderGrid(); } }, Object.keys(SEASONS).map(k => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))))),
+        h('label', { class: 'season' }, 'Season ', h('select', { id: 'season', onchange: e => { sim.act('season', e.target.value); renderGrid(); } }, Object.keys(SEASONS).map(k => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))))),
         h('p', { class: 'note' }, 'Remote dispatch moves the turbine load for you. You still look after the reactor: keep rods in AUTO and trim with boron. You are paid for what you deliver, less a charge when you are more than 25 MW off schedule. While off line you buy your own electricity.'));
       drawerBody.replaceChildren(page);
     }
@@ -323,12 +323,12 @@ export function createHud(game) {
       care = { rows: {}, money: h('b'), crews: h('span'), spent: h('span') };
       const row = id => {
         const c = PARTS[id], r = care.rows[id] = { pct: h('b'), fill: h('i'), why: h('small', { class: 'why' }), btns: {} };
-        for (const t in c.jobs) r.btns[t] = btn('', () => { const why = startJob(sim, id, t); if (why) notice(`${c.name}: ${why}.`); else audio?.click?.('button'); renderCare(); }, { title: `${t === 'service' ? 'Service: cheaper and quicker, but it does not come back as new' : 'Replace: back to new'}` });
+        for (const t in c.jobs) r.btns[t] = btn('', () => { const why = sim.act('job', id, t); if (why) notice(`${c.name}: ${why}.`); else audio?.click?.('button'); renderCare(); }, { title: `${t === 'service' ? 'Service: cheaper and quicker, but it does not come back as new' : 'Replace: back to new'}` });
         return h('div', { class: 'part' }, h('div', { class: 'ph' }, h('span', null, c.name), r.pct), h('div', { class: 'meter' }, r.fill), h('small', null, c.effect), h('div', { class: 'row' }, Object.values(r.btns)), h('div', { class: 'whyrow' }, r.why, c.kind === 'motor' || /^(DG|PORV)/.test(id) ? btn('Show switch', () => room.focus(id), { class: 'small' }) : ''));
       };
       const due = Object.keys(PARTS).filter(id => wearOf(sim, id) > 0.25).sort((a, b) => wearOf(sim, b) - wearOf(sim, a)), rest = Object.keys(PARTS).filter(id => !due.includes(id));
       const groups = [...(due.length ? [['Needs attention', due]] : []), ...[...new Set(rest.map(id => PARTS[id].group))].map(n => [n, rest.filter(id => PARTS[id].group === n)])];
-      care.rate = h('select', { id: 'wear-rate', onchange: e => { sim.s.mt.rate = e.target.value; } }, [['off', 'No wear'], ['real', 'True to life (very slow)'], ['game', 'Normal'], ['hard', 'Harsh']].map(([v, t]) => h('option', { value: v }, t)));
+      care.rate = h('select', { id: 'wear-rate', onchange: e => { sim.act('wearRate', e.target.value); } }, [['off', 'No wear'], ['real', 'True to life (very slow)'], ['game', 'Normal'], ['hard', 'Harsh']].map(([v, t]) => h('option', { value: v }, t)));
       care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so swap to its partner first.'),
         h('p', { class: 'purse' }, 'Account ', care.money, care.crews, care.spent), h('label', { class: 'season' }, 'Wear ', care.rate),
         groups.map(([n, ids]) => h('fieldset', null, h('legend', null, n), ids.map(row))));
@@ -360,12 +360,12 @@ export function createHud(game) {
             game.random = { id: pool[Math.random() * pool.length | 0].id, at: sim.time + 30 + Math.random() * 570 };
             renderFaults();
           }, { class: 'primary' }),
-        btn('Clear all', () => { for (const f of FAULTS) sim.faults[f.id] = 0; game.random = null; renderFaults(); })),
+        btn('Clear all', () => { sim.act('clearFaults'); game.random = null; renderFaults(); })),
       armed ? h('p', { class: 'armed', role: 'status' }, 'A fault is armed. It will strike within 10 minutes of plant time.') : '',
       ...groups.map(g => h('fieldset', null, h('legend', null, g), FAULTS.filter(f => f.group === g).map(f =>
         h('label', { class: 'fault' }, h('input', { type: 'checkbox', role: 'switch', checked: !!sim.faults[f.id], onchange: e => {
           if (e.target.checked) game.autosave();
-          sim.faults[f.id] = e.target.checked ? 1 : 0;
+          sim.act('fault', f.id, e.target.checked ? 1 : 0);
         } }), h('span', null, h('b', null, f.name), h('small', null, f.desc)))))));
   }
   function faultsChanged() { if (open === 'fault') renderFaults(); }

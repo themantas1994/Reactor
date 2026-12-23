@@ -6,7 +6,7 @@ const CTL = {
   'DG#': 'Emergency diesel generator. In AUTO it starts by itself when its bus loses power or on safety injection.',
   'BK_DG#': 'Connects the diesel to its safeguards bus. AUTO closes it only onto a dead bus.',
   'CHGR_#': 'Keeps the battery full. Without it the battery lasts about four hours, then instruments and breakers fail.',
-  'IAC#': 'Compressed air moves most valves. If it is lost, they drift to their safe positions.',
+  'IAC#': 'Compressed air moves most valves. If it is lost, they drift to their safe positions. One compressor is enough. In AUTO, number 1 starts below 6.5 bar, 2 below 6.1 and 3 below 5.8.',
   'CWP#': 'Pumps sea water through the condenser to turn exhaust steam back into water. No flow means no vacuum.',
   CW_VENT: 'Lets air out while the condenser waterbox fills. Close it once the box is full.',
   'SWP#': 'Pumps sea water that cools the component cooling system and the diesels.',

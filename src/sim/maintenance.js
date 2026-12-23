@@ -6,7 +6,7 @@ const pumps = {
   MFP: P('Main feed pump', 'Steam side', 0.10, 0, 45e3, 220e3), CDP: P('Condensate pump', 'Steam side', 0.09, 0, 30e3, 140e3), CWP: P('Circulating pump', 'Cooling water', 0.09, 0, 35e3, 160e3), SWP: P('Service water pump', 'Cooling water', 0.08, 0.01, 14e3, 70e3), CCP: P('Component cooling pump', 'Cooling water', 0.07, 0.01, 12e3, 60e3), IAC: P('Air compressor', 'Cooling water', 0.09, 0.01, 6e3, 30e3),
 };
 export const PARTS = {};
-for (const k in pumps) for (const n of [1, 2]) PARTS[k + n] = { ...pumps[k], id: k + n, name: `${pumps[k].name} ${n}`, effect: 'Worn: less pressure, more vibration and heat, then it seizes.' };
+for (const k in pumps) for (const n of k === 'IAC' ? [1, 2, 3] : [1, 2]) PARTS[k + n] = { ...pumps[k], id: k + n, name: `${pumps[k].name} ${n}`, effect: 'Worn: less pressure, more vibration and heat, then it seizes.' };
 const add = (id, name, group, effect, need, jobs) => (PARTS[id] = { id, name, group, kind: 'part', effect, need, jobs });
 add('COND', 'Condenser tubes', 'Steam side', 'Slime and shells from the sea: worse vacuum, less electricity. Works at half capacity while being cleaned.', '', { service: [30e3, 3, 0.02] });
 add('BLADE', 'Turbine blades', 'Steam side', 'Erosion from wet steam: fewer megawatts from the same heat.', 'turbine', { service: [160e3, 5, 0.3], replace: [850e3, 14, 0] });
@@ -61,7 +61,7 @@ export function stepUpkeep(p, dt) {
   const grow = (id, perDay) => { if (!jobOn(p, id)) u.w[id] = Math.min(1, u.w[id] + perDay * u.k[id] * d); };
   for (const id in PARTS) {
     const c = PARTS[id]; if (c.kind !== 'motor') continue; const o = m[id], on = o.n > 0.5, q = J[id === 'AFP1' ? 'AFM1' : id === 'AFP2' ? 'AFM2' : id]; if (jobOn(p, id)) continue;
-    o.wear = Math.min(1, (o.wear || 0) + ((on ? c.rate * (q && q.cav < 0.7 ? 12 : 1) : c.idle) * d + (on && !u.was[id] ? 0.004 * Math.min(1, RATES[u.rate]) : 0)) * u.k[id]); u.was[id] = on ? 1 : 0;
+    o.wear = Math.min(1, (o.wear || 0) + ((on ? c.rate * (q && q.cav < 0.7 ? 12 : 1) : c.idle) * d + (on && !u.was[id] && !id.startsWith('IAC') ? 0.004 * Math.min(1, RATES[u.rate]) : 0)) * u.k[id]); u.was[id] = on ? 1 : 0;
   }
   const sea = net.N.SEA.T; if (J.CWT.w > 2000) grow('COND', 0.14 * (0.5 + sea / 16)); grow('BLADE', 0.035 * load + (J.HP.w > 5 ? 0.6 * Math.max(0, J.HP.ml - 0.02) : 0)); grow('HTR', 0.05 * load); if (turb.rpm > 100) turb.wear = Math.min(1, (turb.wear || 0) + 0.012 * u.k.TBRG * d);
   for (const n of [1, 2]) { grow('SG' + n, 0.03 * load * (p.ctl['BLDN' + n] ? 0.35 : 1)); if (m['RCP' + n].n > 0.5) grow('SEAL' + n, 0.03); const open = J['PORV' + n].x > 0.5; if (open && !u.was['PORV' + n]) u.w['PORV' + n] = Math.min(1, u.w['PORV' + n] + 0.12 * Math.min(1, RATES[u.rate])); u.was['PORV' + n] = open ? 1 : 0; grow('PORV' + n, 0.004); }

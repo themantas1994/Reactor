@@ -17,6 +17,7 @@ export class MockSim {
 
   set(id, v) { this.ctl[id] = v; if (CONTROLS[id]) this._log(`${CONTROLS[id].label} -> ${CONTROLS[id].range?.[v] ?? v}`); this._states(); }
 
+act(name, id, v) { if (name === 'fault') this.faults[id] = v; }
   press(id) {
     this.ctl[id] = 1;
     this._log(CONTROLS[id].label + ' pressed');

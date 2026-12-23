@@ -6,6 +6,7 @@ import { Elec } from './elec.js';
 import { Turbine } from './turbine.js';
 import { FAULTS } from './faults.js';
 import { newGrid, stepGrid, RAMP, clock } from './grid.js';
+import { ACTIONS } from './actions.js';
 import { newUpkeep, stepUpkeep, jobOn, wearOf, PARTS } from './maintenance.js';
 import { CONTROLS, ALARMS, defaultCtl } from './catalog.js';
 import { hf, hg, tsat, psat, rhof, expansionWork, CVA, PATM } from './steam.js';
@@ -21,7 +22,7 @@ const MOTORS = {
   SWP1: ['ESA', 550, ['SWP1'], 15, 3], SWP2: ['ESB', 550, ['SWP2'], 15, 3], CCP1: ['ESA', 320, ['CCP1'], 10, 2], CCP2: ['ESB', 320, ['CCP2'], 10, 2],
   CHP1: ['ESA', 420, ['CHP1'], 1, 2], CHP2: ['ESB', 420, ['CHP2'], 1, 2], RHR1: ['ESA', 260, ['RHR1'], 7, 2], RHR2: ['ESB', 260, ['RHR2'], 7, 2],
   SIP1: ['ESA', 700, ['SIP1', 'SIPR1'], 4, 2], SIP2: ['ESB', 700, ['SIP2', 'SIPR2'], 4, 2], CSP1: ['ESA', 300, ['CSP1', 'CSPR1'], 20, 2], CSP2: ['ESB', 300, ['CSP2', 'CSPR2'], 20, 2],
-  AFP1: ['ESA', 560, ['AFM1'], 25, 2], AFP2: ['ESB', 560, ['AFM2'], 25, 2], IAC1: ['ESA', 110, [], 35, 2], IAC2: ['ESB', 110, [], 35, 2], CTF1: ['ESA', 150, [], 30, 3], CTF2: ['ESB', 150, [], 30, 3],
+  AFP1: ['ESA', 560, ['AFM1'], 25, 2], AFP2: ['ESB', 560, ['AFM2'], 25, 2], IAC1: ['ESA', 110, [], 35, 2], IAC2: ['ESB', 110, [], 35, 2], IAC3: ['B1', 110, [], 0, 2], CTF1: ['ESA', 150, [], 30, 3], CTF2: ['ESB', 150, [], 30, 3],
   TLOP: ['B1', 120, [], 0, 1.5], EHC: ['B2', 60, [], 0, 1], TGR: ['B1', 40, [], 0, 2], VACP: ['B2', 250, [], 0, 2], TLOE: ['DCA', 30, [], 0, 1],
   RCPOL1: ['B1', 15, [], 0, 1], RCPOL2: ['B2', 15, [], 0, 1],
 };
@@ -29,6 +30,8 @@ const MOTORS = {
 const VALVES = { MSIV1: [['MSIV1'], 5], MSIV2: [['MSIV2'], 5], MSBV1: [['MSBV1'], 10], MSBV2: [['MSBV2'], 10], FWIV1: [['FWIV1'], 8], FWIV2: [['FWIV2'], 8], BLDN1: [['BLDN1'], 10], BLDN2: [['BLDN2'], 10],
   PBLK1: [[], 8], PBLK2: [[], 8], SEAL_INJ: [['SEAL1', 'SEAL2'], 5], ACC_ISO: [['ACI1', 'ACI2'], 15], CW_VENT: [['CWV', 'CWOV'], 5], VACBRK: [['VBRK'], 10], SL_DRN: [['SLD1', 'SLD2'], 5], RV_VENT: [['RVV'], 5], EMER_BOR: [['EBOR'], 5] };
 const VENTED = ['CDH', 'FPS', 'FWH', 'FL1', 'FL2', 'AF1', 'AF2', 'SID', 'CHD', 'CHS', 'RHS', 'RHD', 'CCD', 'SWD'];
+// air compressors in AUTO: start below the first pressure, run until the second (bar). Without the gap a motor would start every second and burn out.
+const AIR = [['IAC1', 6.5, 7.4], ['IAC2', 6.1, 7.3], ['IAC3', 5.8, 7.2]];
 const MANUAL_ONLY = new Set(['RCP1', 'RCP2', 'CWP1', 'CWP2', 'MFP1', 'MFP2', 'CDP1', 'CDP2', 'TLOP', 'EHC', 'TGR', 'VACP', 'RCPOL1', 'RCPOL2']);
 
 export class Plant {
@@ -60,6 +63,7 @@ export class Plant {
     return m[id]?.trip ? `tripped on ${m[id].cause || 'a fault'}. Turn to STOP to reset` : '';
   }
   press(id) { this.pressed[id] = 1; }
+  act(name, ...a) { return ACTIONS[name](this, ...a); }
   say(msg, pri = 3) { this.log.push({ t: this.time, msg, pri }); if (this.log.length > 400) this.log.splice(0, 100); }
 
   // ---- helpers
@@ -102,6 +106,7 @@ export class Plant {
 
     // ===== wear and repair
     if (!s.mt) { s.mt = newUpkeep(); for (const id in PARTS) if (PARTS[id].kind === 'motor') m[id].wear = Math.max(m[id].wear || 0, s.mt.w[id]); }
+    for (const id in PARTS) if (s.mt.k[id] === undefined) { s.mt.k[id] = 1; s.mt.w[id] = 0; } // equipment added since the save was made
     stepUpkeep(this, dt); const worn = s.mt.w, foul = (id, k) => 1 - k * worn[id];
 
     // ===== motors
@@ -109,8 +114,8 @@ export class Plant {
     this.motorAuto('SWP1', 1); this.motorAuto('SWP2', s.si || m.SWP1.n < 0.8); this.motorAuto('CCP1', 1); this.motorAuto('CCP2', s.si || m.CCP1.n < 0.8);
     this.motorAuto('CHP1', 1); this.motorAuto('CHP2', s.si || m.CHP1.n < 0.8); this.motorAuto('RHR1', s.si); this.motorAuto('RHR2', s.si); this.motorAuto('SIP1', s.si); this.motorAuto('SIP2', s.si);
     this.motorAuto('CSP1', s.cs); this.motorAuto('CSP2', s.cs); this.motorAuto('AFP1', s.afw && !F.AFW_F); this.motorAuto('AFP2', s.afw && !F.AFW_F);
-    if (s.ia < 6.5) s.iac = 1; else if (s.ia > 7.4) s.iac = 0; this.motorAuto('IAC1', s.iac); this.motorAuto('IAC2', s.ia < 6);
-    m.CTF1.cmd = m.CTF2.cmd = c.CTFAN === 0 ? 0 : 1; this.motorAuto('TLOE', turb.oilP < 1.0e0 && turb.rpm > 1);
+    s.comp ??= {}; for (const [id, lo, hi] of AIR) { if (s.ia < lo) s.comp[id] = 1; else if (s.ia > hi) s.comp[id] = 0; this.motorAuto(id, s.comp[id]); }
+    m.CTF1.cmd = m.CTF2.cmd = c.CTFAN === 0 ? 0 : 1; if (turb.rpm <= 1 || m.TLOP.n > 0.9) s.eop = 0; else if (turb.oilP < 1) s.eop = 1; this.motorAuto('TLOE', s.eop);
     for (const id of MANUAL_ONLY) this.motorAuto(id, 0);
     if (F.RCP1_T) m.RCP1.cmd = 0; if (F.MFW_T) m.MFP1.cmd = m.MFP2.cmd = 0; if (F.CW_F) m.CWP1.cmd = m.CWP2.cmd = 0; if (F.AFW_F) m.AFP1.cmd = m.AFP2.cmd = 0; if (F.SW_F) m.SWP1.cmd = m.SWP2.cmd = 0;
     for (const j of s.mt.jobs) if (m[j.id]) { m[j.id].cmd = 0; s.on[j.id] = 0; }
@@ -183,7 +188,7 @@ export class Plant {
       J['SLK' + (k + 1)].x = Math.max(0.0004, s.sealF[k] * 0.12, Math.max(0, worn['SEAL' + (k + 1)] - 0.3) * 0.04, k === 0 && F.SEALF ? 0.12 : 0);
     }
     const wantT = c.AFPT === 2 || (c.AFPT === 1 && (s.afw || s.si)); J.AFST.x = this.slew('AFST', wantT ? clamp((1.02 - s.aft) * 6, 0.02, 1) : 0, 4, dt); const la = J.AFT1.w * J.AFT1.dpp / 700 + J.AFT2.w * J.AFT2.dpp / 700; s.aft = clamp(s.aft + dt * ((J.AFST.w * (1 - J.AFST.ml) * 2.6e5 - Math.max(0, la) - 3e4 * s.aft ** 2) / Math.max(s.aft, 0.1)) / 2.4e6, 0, 1.2); J.AFT1.n = J.AFT2.n = s.aft;
-    s.ia = clamp(s.ia + dt * (0.03 * (m.IAC1.n + m.IAC2.n) - 0.008 - (F.IA_L ? 0.15 : 0)) * (s.ia > 0 ? 1 : 0.5), 0, 8);
+    s.ia = clamp(s.ia + dt * (0.03 * (m.IAC1.n + m.IAC2.n + m.IAC3.n) - 0.008 - (F.IA_L ? 0.15 : 0)) * (s.ia > 0 ? 1 : 0.5), 0, 8);
     this.accidents(dt, { ctP });
 
     for (const k of VENTED) net.vent(N[k], 3e-4, dt);

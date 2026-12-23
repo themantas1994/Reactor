@@ -2,7 +2,7 @@
 // and activity. Junctions carry flow with inertia, friction, valves, pumps and gravity. Pressures and flows are solved
 // together, fully implicitly (Newton), so stiff liquid-full lines and big soft tanks share one time step; mass and
 // energy are conserved exactly by construction.
-import { evalState, solveT, S, psat, hf, rhof, RA, CVA, CPA, G, PATM } from './steam.js';
+import { evalState, solveT, DT, S, psat, hf, rhof, RA, CVA, CPA, G, PATM } from './steam.js';
 
 const TRACE = ['B', 'X', 'Y']; // boron kg, activity units, hydrogen (air-equivalent kg, part of A)
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
@@ -16,7 +16,7 @@ export class Network {
   node(id, o) {
     const n = { id, V: o.V, zb: o.zb ?? 0, H: o.H ?? 1, T: o.T ?? 30, fixed: !!o.fixed, Cm: o.metal ?? 0, UAm: o.ua ?? 0, loss: o.loss ?? 0, pipe: !!o.pipe, amb: 30,
       M: 0, A: 0, U: 0, B: 0, X: 0, Y: 0, P: PATM, Q: 0, sx: 0, sm: 0, su: 0, Tm: o.T ?? 30, Ml: 0, Mv: 0, Vg: 0, rl: 1000, rg: 1, lev: 0, lvl: 0, C: 1e5, pv: 0,
-      PM: 0, PA: 0, PT: 0, UT: 1, UM: 0, UA: 0, i: -1 };
+      k_P: 0, k_pv: 0, k_Ml: 0, k_Mv: 0, k_Vg: 0, k_rl: 0, k_rg: 0, k1: 0, k2: 0, k3: 0, k4: 0, q0: 0, p: 0, rf0: 0, rgv: 0, M0: 0, A0: 0, U0: 0, T0: 0, dM: 0, dA: 0, dU: 0, ol: 0, og: 0, sl: 1, sg: 1, Mn: 0, An: 0, Un: 0, Pn: 0, F: 0, floor: 200, uL: 0, hV: 0, cb: 0, cx: 0, cy: 0, PM: 0, PA: 0, PT: 0, UT: 1, UM: 0, UA: 0, i: -1 };
     this.fill(n, o); this.nodes.push(n); this.N[id] = n;
     return n;
   }
@@ -194,20 +194,22 @@ export class Network {
       for (const n of this.act) {
         const M = Math.max(1e-6, n.M0 + n.dM * dt), A = Math.max(0, n.A0 + n.dA * dt), U = n.U0 + n.dU * dt;
         n.T = solveT(M, A, n.V, U, n.T); const P = S.P, u0 = S.U; n.Mn = M; n.An = A; n.Un = U;
-        n.Pn = P; n.keep = [S.P, S.pv, S.Ml, S.Mv, S.Vg, S.rl, S.rg];
-        const eT = 0.01, eM = Math.max(1e-6, M * 1e-6), eA = 1e-5 * n.V + A * 1e-6;
-        evalState(M, A, n.V, n.T + eT); n.PT = (S.P - P) / eT; n.UT = Math.max((S.U - u0) / eT, 1); n.C = n.UT;
-        evalState(M + eM, A, n.V, n.T); n.PM = (S.P - P) / eM; n.UM = (S.U - u0) / eM;
-        evalState(M, A + eA, n.V, n.T); n.PA = (S.P - P) / eA; n.UA = (S.U - u0) / eA;
+        n.Pn = P; n.k_P = P; n.k_pv = S.pv; n.k_Ml = S.Ml; n.k_Mv = S.Mv; n.k_Vg = S.Vg; n.k_rl = S.rl; n.k_rg = S.rg;
+        n.PT = DT.p; n.C = n.UT = DT.u;
         n.F = P - n.p;
+        let solid = false;
         if (n.M0 > 0.95 * n.V * n.rf0) { // nearly solid: pressure hangs on grams of water, so compare masses at the trial pressure instead
           const ps = psat(n.T), y = n.p - ps;
           if (y > 100) {
             const rf = rhof(n.T), kl = klT(n.T), a = (A * RA * (n.T + 273.15) + 40 * n.V) / y, vg = Math.min(a, n.V), q = 1 - n.rg / rf;
             const Ms = (n.V - vg) * rf * (1 + kl * y) + vg * n.rgv, C = n.V * rf * kl + rf * q * vg / y;
-            n.F = (M - Ms) / C; n.PM = 1 / C; n.UM = n.uL; n.PT = -n.V * (rhof(n.T + 0.5) - rhof(n.T - 0.5)) / C; n.PA = RA * (n.T + 273.15) * rf / y / C; n.UA = CVA * n.T; n.floor = ps + 0.25 * y;
+            n.F = (M - Ms) / C; n.PM = 1 / C; n.UM = n.uL; n.PT = -n.V * (rhof(n.T + 0.5) - rhof(n.T - 0.5)) / C; n.PA = RA * (n.T + 273.15) * rf / y / C; n.UA = CVA * n.T; n.floor = ps + 0.25 * y; solid = true;
           } else n.floor = 200;
         } else n.floor = 200;
+        if (!solid) {
+          const eM = Math.max(1e-6, M * 1e-6), eA = 1e-5 * n.V + A * 1e-6;
+          evalState(M + eM, A, n.V, n.T); n.PM = (S.P - P) / eM; n.UM = (S.U - u0) / eM; evalState(M, A + eA, n.V, n.T); n.PA = (S.P - P) / eA; n.UA = (S.U - u0) / eA;
+        }
         const r = Math.abs(n.F) / (n.floor > 200 ? 2000 + 4e-4 * n.p : 100 + 2e-4 * Math.abs(n.p)); if (r > worst) worst = r;
       }
       if (worst < 1 && it > 0) break;
@@ -232,7 +234,7 @@ export class Network {
       if (!u.fixed) { u.B -= b; u.X -= x; u.Y -= y; } if (!d.fixed) { d.B += b; d.X += x; d.Y += y; }
     }
     for (const n of this.act) {
-      n.M = n.Mn; n.A = n.An; n.U = n.Un; const k = n.keep; S.P = k[0]; S.pv = k[1]; S.Ml = k[2]; S.Mv = k[3]; S.Vg = k[4]; S.rl = k[5]; S.rg = k[6]; this._take(n);
+      n.M = n.Mn; n.A = n.An; n.U = n.Un; S.P = n.k_P; S.pv = n.k_pv; S.Ml = n.k_Ml; S.Mv = n.k_Mv; S.Vg = n.k_Vg; S.rl = n.k_rl; S.rg = n.k_rg; this._take(n);
       if (n.Y > n.A) n.Y = n.A;
     }
     this.time += dt; return true;

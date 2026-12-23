@@ -23,7 +23,7 @@ export const PANELS = [
       meters: [['grid.kv', 'dial', 'GRID', 'kV', 0, 400, { lo: 330, hi: 360 }], ['bus1.kv', 'dial', 'BUS 1', 'kV', 0, 8, { lo: 6.5, hi: 7.3 }], ['bus2.kv', 'dial', 'BUS 2', 'kV', 0, 8, { lo: 6.5, hi: 7.3 }], ['esa.kv', 'dial', 'ESF BUS A', 'kV', 0, 5, { lo: 3.9, hi: 4.4 }], ['esb.kv', 'dial', 'ESF BUS B', 'kV', 0, 5, { lo: 3.9, hi: 4.4 }]] },
     { title: 'EMERGENCY DIESELS', controls: [pump('DGA', 'DIESEL A', 1), pump('DGB', 'DIESEL B', 1), sw('BK_DGA', 'DG A BREAKER', ['TRIP', 'AUTO', 'CLOSE'], 1), sw('BK_DGB', 'DG B BREAKER', ['TRIP', 'AUTO', 'CLOSE'], 1)],
       meters: [['dga.rpm', 'dial', 'DG A SPEED', 'rpm', 0, 1200, { lo: 880, hi: 920 }], ['dgb.rpm', 'dial', 'DG B SPEED', 'rpm', 0, 1200, { lo: 880, hi: 920 }], ['dga.mw', 'dial', 'DG A LOAD', 'MW', 0, 8], ['dgb.mw', 'dial', 'DG B LOAD', 'MW', 0, 8]] },
-    { title: 'DC & INSTRUMENT AIR', controls: [sw('CHGR_A', 'BATTERY CHARGER A', OO, 1), sw('CHGR_B', 'BATTERY CHARGER B', OO, 1), pump('IAC1', 'AIR COMPRESSOR 1', 1), pump('IAC2', 'AIR COMPRESSOR 2', 1)],
+    { title: 'DC & INSTRUMENT AIR', controls: [sw('CHGR_A', 'BATTERY CHARGER A', OO, 1), sw('CHGR_B', 'BATTERY CHARGER B', OO, 1), pump('IAC1', 'AIR COMPRESSOR 1', 1), pump('IAC2', 'AIR COMPRESSOR 2', 1), pump('IAC3', 'AIR COMPRESSOR 3', 1)],
       meters: [['dca.v', 'dial', 'DC BUS A', 'V', 0, 150, { lo: 120, hi: 140 }], ['dcb.v', 'dial', 'DC BUS B', 'V', 0, 150, { lo: 120, hi: 140 }], ['ia.p', 'dial', 'INSTRUMENT AIR', 'bar', 0, 10, { lo: 6, hi: 8 }]] },
   ] },
   { id: 'AUX', title: 'COOLING WATER', groups: [

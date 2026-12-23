@@ -1,6 +1,7 @@
 // Wiring: simulation + screens + audio + 3D room + HUD, the physics loop, saves and rewind.
 // displays.js, audio.js, plant.js and ics.js are optional at build time (tools/build.js substitutes empty modules).
 import * as plantMod from '../sim/plant.js';
+import { makePlant } from './threaded.js';
 import * as icsMod from '../sim/ics.js';
 import * as displays from './displays.js';
 import * as audioMod from './audio.js';
@@ -32,14 +33,14 @@ function damage(sim) {
   return d;
 }
 
-function boot(data = {}) {
+async function boot(data = {}) {
   const params = new URLSearchParams(location.search);
   const canvas = document.getElementById('view');
   const probe = document.createElement('canvas').getContext('webgl2');
   if (!probe) return fail('WebGL 2 is not available. Enable hardware acceleration or use a current browser.');
   probe.getExtension('WEBGL_lose_context')?.loseContext();
 
-  const sim = !params.has('mock') && plantMod.Plant ? new plantMod.Plant() : new MockSim();
+  const sim = params.has('mock') || !plantMod.Plant ? new MockSim() : params.has('onethread') ? new plantMod.Plant() : await makePlant();
   if (params.has('dark')) sim.dark = true;
   const fresh = copy(sim.save());
   const screens = { ...MOCK_SCREENS, ...(displays.SCREENS || {}) };
@@ -81,7 +82,7 @@ function boot(data = {}) {
       if (!state) { state = fresh; missing = true; }
       try { game.restore(state); }
       catch (e) { console.error('initial condition', kind, e); missing = true; game.restore(fresh); }
-      for (const id in sim.faults) sim.faults[id] = 0;
+      sim.act('clearFaults');
       hud.setTicks({});
       game.ring = [];
       game.begin();
@@ -129,13 +130,16 @@ function boot(data = {}) {
   };
   const hud = createHud(game);
 
+  sim.onCrash = e => { console.warn('physics step failed', e); game.paused = true; hud.crash(e); };
+  let seenT;
   let last = performance.now(), acc = 0, winReal = 0, winSim = 0, sinceHud = 1;
   function frame(now) {
     const real = Math.max(0, (now - last) / 1000), dt = Math.min(0.25, real);
     last = now;
+    sim.drive?.(game.started && !game.paused);
     if (game.started && !game.paused) {
       const speed = sim.speed || 1, h = speed <= 10 ? 0.05 : 0.1, t0 = performance.now(), simT0 = sim.time, budget = Math.max(BUDGET, Math.min(80, real * 500));
-      acc += dt * speed;
+      if (!sim.threaded) acc += dt * speed; // otherwise the plant keeps its own time
       try {
         while (acc >= h && performance.now() - t0 < budget) { sim.step(h); acc -= h; }
       } catch (e) {
@@ -145,13 +149,13 @@ function boot(data = {}) {
         hud.crash(e);
       }
       acc = Math.min(acc, h); // never build up a backlog
-      winReal += Math.min(real, 1); winSim += sim.time - simT0;
+      winReal += Math.min(real, 1); winSim += sim.threaded ? Math.max(0, sim.time - (seenT ?? sim.time)) : sim.time - simT0; seenT = sim.time;
       if (winReal > 1.5) { game.actual = winSim / winReal; winReal = winSim = 0; }
       const r = game.random;
-      if (r && sim.time >= r.at) { sim.faults[r.id] = 1; game.random = null; hud.faultsChanged(); }
+      if (r && sim.time >= r.at) { sim.act('fault', r.id, 1); game.random = null; hud.faultsChanged(); }
       for (const k in damage(sim)) if (!(k in game.seen)) { game.seen[k] = 1; hud.report(k); }
       if (sim.time - game.lastAuto >= AUTO_EVERY) game.autosave();
-    } else { winReal = winSim = acc = 0; game.actual = sim.speed || 1; }
+    } else { winReal = winSim = acc = 0; seenT = undefined; game.actual = sim.speed || 1; }
     sinceHud += real;
     if (sinceHud >= 0.25) { sinceHud = 0; hud.tick(); }
     hud.frame(now / 1000);
@@ -179,7 +183,7 @@ function boot(data = {}) {
 // let the loading overlay paint before the heavy build
 function start(data) {
   requestAnimationFrame(() => setTimeout(() => {
-    try { boot(data); } catch (e) { console.error(e); fail('The control room failed to start: ' + e.message); }
+    boot(data).catch(e => { console.error(e); fail('The control room failed to start: ' + e.message); });
   }, 0));
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
