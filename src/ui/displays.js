@@ -788,6 +788,14 @@ const ramp = (v) => { // relative power 0..1.6
   const a = s[k - 1], b = s[k], f = clamp((v - a[0]) / (b[0] - a[0]), 0, 1);
   return `rgb(${[1, 2, 3].map((j) => Math.round(a[j] + (b[j] - a[j]) * f)).join(',')})`;
 };
+const xeSeen = { t: 0, x: 0, word: '' };
+/** Whether xenon is building or burning away, judged over five simulated minutes. */
+function xeTrend(S) {
+  const t = num(S.time), x = -num(S.core?.xenon); if (!Number.isFinite(t + x)) return '';
+  if (t < xeSeen.t || t - xeSeen.t > 3600) Object.assign(xeSeen, { t, x, word: '' });
+  else if (t - xeSeen.t >= 300) { const d = (x - xeSeen.x) / (t - xeSeen.t) * 3600; xeSeen.word = d > 15 ? 'RISING' : d < -15 ? 'FALLING' : 'STEADY'; xeSeen.t = t; xeSeen.x = x; }
+  return xeSeen.word;
+}
 function drawCore(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'CORE MONITOR', 22);
@@ -823,7 +831,7 @@ function drawCore(ctx, S, t) {
     ['FUEL MAX', fmt(num(core.tFuelMax), 0), '°C'],
     ['CLAD MAX', fmt(num(core.tClad), 0), '°C'],
     ['CORE EXIT', fmt(num(core.cet), 0), '°C'],
-    ['XENON', fmt(num(core.xenon), 0), 'pcm'],
+    [`XENON ${xeTrend(S)}`, fmt(-num(core.xenon) / 27.9, 0), '%'], // 100 = normal for steady full power
     ['BORON', fmt(tag(S, 'boron'), 0), 'ppm'],
     ['REACTIVITY', fmt(first(tag(S, 'reactivity'), num(core.rho) * 1e5), 0), 'pcm'],
   ];
