@@ -21,3 +21,8 @@ test('a bearing that is ignored below half life overheats and seizes', () => {
   const p = run(from('full'), 1); p.s.mt.rate = 'off'; p.m.SWP1.wear = 0.35; run(p, 900); assert.ok(p.m.SWP1.wear < 0.36, 'stable at 65%: ' + p.m.SWP1.wear); p.m.SWP1.wear = 0.6; run(p, 1500); assert.ok(p.m.SWP1.wear > 0.63, 'running away: ' + p.m.SWP1.wear);
 });
 test('money runs out', () => { const p = run(from('full'), 1); p.m.SIP1.n = 0; p.s.grid.cash = -495e3; assert.match(blocker(p, 'SIP1', 'replace'), /money/); });
+test('leaking fuel is repaired in a cold shutdown', () => {
+  const hot = run(from('full'), 1); hot.core.burst[5] = 1; run(hot, 2); assert.ok(hot.core.failed > 0); assert.match(blocker(hot, 'CORE', 'replace'), /trip the reactor/);
+  const p = run(from('cold'), 1); assert.match(blocker(p, 'CORE', 'replace'), /intact/); for (let i = 0; i < 90; i++) p.core.burst[i * 3] = 1; run(p, 2); assert.ok(p.core.failed > 0.05); assert.equal(startJob(p, 'CORE', 'replace'), ''); p.net.N.CTMT.X = 0.1;
+  run(p, 5); p.press('RX_RESET'); run(p, 1); assert.equal(p.s.rps, 1); p.s.mt.jobs[0].end = p.time; run(p, 5); assert.equal(p.core.failed, 0); assert.ok(p.net.N.CTMT.X < 1e-6); p.press('RX_RESET'); run(p, 1); assert.equal(p.s.rps, 0, p.s.tripCause);
+});

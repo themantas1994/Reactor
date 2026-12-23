@@ -80,6 +80,7 @@ export const PROCEDURES = [
     { text: 'Start the partner pump, then turn the worn one to STOP.', ctl: ['SWP1', 'SWP2'], why: 'Feed, condensate and circulating pumps each carry half the plant. Reduce load to about 50% before stopping one.' },
     { text: 'Book the job in the Maintenance list. Service is cheap, replacement brings it back to new.' },
     { text: 'When the log says it is ready, put the switch back to AUTO or START.' },
+    { text: 'Fuel leak? Shut down with GOP-6, cool below 95 °C, bring pressure below 3.5 MPa, then book Reactor fuel in the list.', ctl: 'A_FUEL', done: (s) => !(s.core?.failed > 0), why: 'Fuel rods crack when they get far too hot, usually because the core was uncovered or lost its flow. Nothing in the control room can seal them.' },
     { text: 'Save turbine, steam generator and seal work for a planned shutdown, when power is cheap.', ctl: 'grid', why: 'Every hour off line costs you the electricity you could have sold. Pick a windy night or a mild weekend.' },
   ] },
   { id: 'shutdown', code: 'GOP-6', group: 'Running', title: 'Shut down and cool down', intro: 'From full power to cold, safe and quiet.', steps: [

@@ -256,6 +256,7 @@ export class Plant {
     if (!x.dcOK) trip.push('loss of DC power');
     if (trip.length && core.latched) { if (!F.ATWS) { core.trip(); s.rps = 1; s.tripCause = trip[0]; s.stat.trips++; this.say('REACTOR TRIP: ' + trip[0], 1); s.klaxon = (s.klaxon || 0) + 1; } else if (!s.atws) { s.atws = 1; s.rps = 1; this.say('REACTOR TRIP DEMANDED, RODS DID NOT DROP: ' + trip[0], 1); } }
     if (!trip.length) s.atws = 0;
+    if (s.mt?.jobs.some((j) => j.id === 'CORE')) trip.push('fuel repair in progress');
     if (pr.RX_RESET) { if (trip.length) this.say('Trip breakers will not close: ' + trip.join(', '), 2); else { core.latch(); s.rps = 0; s.tripCause = ''; this.say('Reactor trip breakers closed', 3); } }
     if (!core.latched) s.rps = 1;
     if (F.ROD_S && !s.rodS) { s.rodS = 1; for (const i of [4, 14, 26]) core.rods[i].stuck = true; } if (!F.ROD_S && s.rodS) { s.rodS = 0; for (const i of [4, 14, 26]) core.rods[i].stuck = false; }
@@ -320,7 +321,7 @@ export class Plant {
     // turbine generator
     T['turb.rpm'] = g.rpm; T['turb.gv'] = g.gv * g.sv * 100; T['turb.vib'] = g.vib; T['turb.brgt'] = g.brgT; T['turb.oilp'] = g.oilP; T['turb.ecc'] = g.ecc; T['turb.diffx'] = g.diffx; T['gen.mw'] = Math.max(0, g.mw); T['gen.mvar'] = g.mvar; T['gen.kv'] = g.kv; T['gen.hz'] = g.hz; T['gen.sync'] = c.SYNC ? g.angle : 0; T['gen.bk'] = g.bk; T['gen.temp'] = g.statorT; T['turb.latched'] = g.latched ? 1 : 0; T['T_LATCH.st'] = T['turb.latched']; T['ROD_SEL.st'] = core.latched ? 1 : 0; T['ROD_MOVE.st'] = c.ROD_MOVE !== 1 ? 1 : 0; T['energy.mwh'] = s.energy;
     const G = s.grid; if (G) { T['grid.hz'] = this.faults.LOOP ? 0 : G.hz; T['grid.load'] = G.load; T['grid.ref'] = G.ref; T['grid.target'] = G.target; T['grid.dev'] = G.dev || 0; T['grid.price'] = G.price || 0; T['sea.t'] = N.SEA.T; if (G.now) { T['wx.temp'] = G.now.temp; T['wx.wind'] = G.now.wind; } T['grid.cash'] = G.cash; T['grid.score'] = G.tOn > 0 ? 100 * G.tOk / G.tOn : 0; T['T_DISP.st'] = c.T_DISP; }
-    if (s.mt) { let lo = 0; for (const id in PARTS) if (id !== 'DISC') lo = Math.max(lo, wearOf(this, id)); T['upkeep.worst'] = 100 * (1 - lo); }
+    if (s.mt) { let lo = 0; for (const id in PARTS) if (!/^(DISC|CORE|CTMT)$/.test(id)) lo = Math.max(lo, wearOf(this, id)); T['upkeep.worst'] = 100 * (1 - lo); }
     // annunciators
     const A = (id, v) => this.alarm(id, v), t = this.time, hot = x.tavg > 180, lowest = Math.min(elec.dc.A, elec.dc.B), mot = Object.values(m);
     A('A_GRID', this.faults.LOOP); A('A_ESA', elec.V.ESA < 0.8); A('A_ESB', elec.V.ESB < 0.8); A('A_BUS1', elec.V.B1 < 0.8); A('A_BUS2', elec.V.B2 < 0.8); A('A_DG', !!(elec.dg.A.fault || elec.dg.B.fault)); A('A_DC', lowest < 118); A('A_IA', s.ia < 5.5); A('A_MOTOR', mot.some((o) => o.trip));

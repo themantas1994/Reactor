@@ -3,7 +3,7 @@
 import { helpFor } from './help.js';
 import { SCREENS } from './displays.js';
 import { clock as clockAt, setSeason } from '../sim/grid.js';
-import { PARTS, CREWS, CREDIT, RATES, wearOf, jobOn, blocker, startJob } from '../sim/maintenance.js';
+import { PARTS, CREWS, CREDIT, RATES, wearOf, jobOn, blocker, startJob, costOf } from '../sim/maintenance.js';
 import { season, SEASONS } from '../sim/weather.js';
 import { PANELS, CONTROLS, METERS } from '../sim/catalog.js';
 import { FAULTS } from '../sim/faults.js';
@@ -339,7 +339,7 @@ export function createHud(game) {
     for (const id in PARTS) {
       const c = PARTS[id], r = care.rows[id], good = Math.round(100 * (1 - wearOf(sim, id))), job = jobOn(sim, id), whys = new Set();
       setText(r.pct, good + '%'); r.fill.style.width = good + '%'; r.fill.className = good < 45 ? 'bad' : good < 65 ? 'worn' : '';
-      for (const t in c.jobs) { const [cost, hrs] = c.jobs[t], why = blocker(sim, id, t), b = r.btns[t]; setText(b, `${t === 'service' ? 'Service' : 'Replace'} ${money(cost)} · ${hrs} h`); b.disabled = !!why; if (why) whys.add(why); }
+      for (const t in c.jobs) { const cost = costOf(sim, id, t), hrs = c.jobs[t][1], why = blocker(sim, id, t), b = r.btns[t]; setText(b, `${t === 'service' ? 'Service' : 'Replace'} ${money(cost)} · ${hrs} h`); b.disabled = !!why; if (why) whys.add(why); }
       setText(r.why, job ? `Crew at work. Ready at ${clockAt(job.end)}, in ${((job.end - sim.time) / 3600).toFixed(1)} h.` : whys.size ? `Before work can start: ${[...whys][0]}.` : '');
     }
   }

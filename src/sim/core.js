@@ -390,6 +390,9 @@ export class Core {
     this.h2 += h2;
   }
 
+  /** Damaged fuel swapped for sound fuel. */
+  repair() { for (const k of ['strain', 'burst', 'melt', 'relf', 'ox']) this[k].fill(0); this.failed = this.melted = this.rel = 0; }
+
   // irreversible damage and fission product release
   _damage(i, dt, P, Tc, Tf) {
     if (Tc > 700) {

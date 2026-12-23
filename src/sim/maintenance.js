@@ -19,26 +19,32 @@ for (const n of [1, 2]) {
 }
 for (const n of ['A', 'B']) add('DG' + n, `Emergency diesel ${n}`, 'Safety pumps', 'Stale and dirty: below 40% it may refuse to start when you need it.', '', { service: [22e3, 3, 0.03], replace: [260e3, 10, 0] });
 add('DISC', 'Relief tank rupture disc', 'Reactor side', 'Burst: the relief tank is open to the containment.', 'burst', { replace: [35e3, 3, 0] });
+add('CORE', 'Reactor fuel', 'Reactor side', 'Cracked fuel rods leak radioactivity into the water. The reactor can still run, but it will not heal. Damaged fuel is swapped and the water cleaned.', 'open', { replace: [0, 30, 0] });
+add('CTMT', 'Containment building', 'Reactor side', 'Sealed. After a failure it leaks to the outside until it is repaired.', 'open', { replace: [1200e3, 24, 0] });
 
+/** Price now. Fuel depends on how much is damaged; insurance caps the bill. */
+export const costOf = (p, id, type) => (id === 'CORE' ? Math.round(Math.min(3e6, 400e3 + 5e6 * p.core.failed + 20e6 * p.core.melted) / 1e4) * 1e4 : PARTS[id].jobs[type][0]);
+const creditFor = (id) => (id === 'CORE' || id === 'CTMT' ? 3.5e6 : CREDIT); // the insurer lends for the big ones
 export const CREWS = 3, CREDIT = 500e3, DAY = 86400;
 export const RATES = { off: 0, real: 0.05, game: 1, hard: 2.5 };
-export const newUpkeep = () => { const w = {}, k = {}; for (const id in PARTS) { k[id] = 0.6 + Math.random(); if (id !== 'DISC') w[id] = Math.random() * 0.1; } w.DISC = 0; return { w, k, jobs: [], spent: 0, rate: 'game', acc: 0, was: {}, fail: {} }; };
-export const wearOf = (p, id) => (PARTS[id].kind === 'motor' ? p.m[id].wear : id === 'TBRG' ? p.turb.wear : id === 'DISC' ? (p.s.prtBurst ? 1 : 0) : id.startsWith('SEAL') ? Math.max(p.s.mt.w[id], p.s.sealF[id[4] - 1]) : p.s.mt.w[id]) || 0;
+export const newUpkeep = () => { const w = {}, k = {}; for (const id in PARTS) { k[id] = 0.6 + Math.random(); w[id] = /^(DISC|CORE|CTMT)$/.test(id) ? 0 : Math.random() * 0.1; } return { w, k, jobs: [], spent: 0, rate: 'game', acc: 0, was: {}, fail: {} }; };
+export const wearOf = (p, id) => (PARTS[id].kind === 'motor' ? p.m[id].wear : id === 'TBRG' ? p.turb.wear : id === 'DISC' ? (p.s.prtBurst ? 1 : 0) : id === 'CTMT' ? (p.s.ctFail ? 1 : 0) : id === 'CORE' ? (p.core.failed > 0 ? Math.max(0.3, p.core.failed) : 0) : id.startsWith('SEAL') ? Math.max(p.s.mt.w[id], p.s.sealF[id[4] - 1]) : p.s.mt.w[id]) || 0;
 function setWear(p, id, v) {
   if (PARTS[id].kind === 'motor') { p.m[id].wear = v; return; }
-  if (id === 'TBRG') p.turb.wear = v; else if (id === 'DISC') p.s.prtBurst = 0; else if (id.startsWith('SEAL')) p.s.sealF[id[4] - 1] = 0; if (id === 'BLADE' && v === 0) p.turb.damaged = 0; p.s.mt.w[id] = v;
+  if (id === 'TBRG') p.turb.wear = v; else if (id === 'DISC') p.s.prtBurst = 0; else if (id === 'CTMT') { p.s.ctFail = 0; p.net.J.CTLK.Cv = 5e-7; } else if (id === 'CORE') { p.core.repair(); for (const n of p.net.nodes) n.X = 0; p.s.fuelSaid = p.s.meltSaid = 0; } else if (id.startsWith('SEAL')) p.s.sealF[id[4] - 1] = 0; if (id === 'BLADE' && v === 0) p.turb.damaged = 0; p.s.mt.w[id] = v;
 }
 export const jobOn = (p, id) => p.s.mt?.jobs.find((j) => j.id === id);
 /** '' if the job may start, otherwise what stands in the way. */
 export function blocker(p, id, type) {
-  const c = PARTS[id], [cost] = c.jobs[type], u = p.s.mt; if (jobOn(p, id)) return 'work is under way';
-  if (u.jobs.length >= CREWS) return `all ${CREWS} crews are busy`; if (p.s.grid.cash - cost < -CREDIT) return 'not enough money, even with credit';
-  if (id === 'DISC' && !p.s.prtBurst) return 'it is intact'; if (c.need === 'cold' && p.net.N.HL1.T > 95) return 'cool the reactor below 95 °C first'; if (c.need === 'turbine' && (p.turb.rpm > 10 || p.turb.bk)) return 'stop the turbine first (turning gear is fine)';
+  const c = PARTS[id], cost = costOf(p, id, type), u = p.s.mt; if (jobOn(p, id)) return 'work is under way';
+  if (u.jobs.length >= CREWS) return `all ${CREWS} crews are busy`; if (p.s.grid.cash - cost < -creditFor(id)) return 'not enough money, even with credit';
+  if (id === 'DISC' && !p.s.prtBurst || id === 'CTMT' && !p.s.ctFail || id === 'CORE' && !p.core.failed) return 'it is intact';
+  if (c.need === 'open') { if (p.core.latched) return 'trip the reactor first'; if (p.net.N.HL1.T > 95 || p.net.N.PZR.P > 3.5e6) return 'cool the reactor below 95 °C and bring pressure below 3.5 MPa'; if (p.net.N.UP.lvl < 0.5) return 'refill the reactor vessel first'; } if (c.need === 'cold' && p.net.N.HL1.T > 95) return 'cool the reactor below 95 °C first'; if (c.need === 'turbine' && (p.turb.rpm > 10 || p.turb.bk)) return 'stop the turbine first (turning gear is fine)';
   if (/^pump/.test(c.need) && (p.m['RCP' + c.need[4]].n > 0.05 || p.net.N.PZR.P > 3.5e6)) return `stop coolant pump ${c.need[4]} and bring pressure below 3.5 MPa`; if (/^block/.test(c.need) && p.s.act['PBLK' + c.need[5]] > 0.02) return `close PORV block valve ${c.need[5]} first`;
   if (c.kind === 'motor' && p.m[id].cmd) return 'stop it first'; if (c.kind === 'motor' && p.m[id].n > 0.3) return 'let it coast down'; return '';
 }
 export function startJob(p, id, type) {
-  const why = blocker(p, id, type); if (why) return why; const [cost, h, to] = PARTS[id].jobs[type], u = p.s.mt;
+  const why = blocker(p, id, type); if (why) return why; const [, h, to] = PARTS[id].jobs[type], cost = costOf(p, id, type), u = p.s.mt;
   p.s.grid.cash -= cost; u.spent += cost; u.jobs.push({ id, type, from: p.time, end: p.time + h * 3600, to }); p.say(`Maintenance: ${type === 'service' ? 'servicing' : 'replacing'} ${PARTS[id].name.toLowerCase()}, ${h} hours, $${cost.toLocaleString('en-US')}`, 3); return '';
 }
 
