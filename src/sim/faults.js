@@ -1,0 +1,13 @@
+// Malfunctions the instructor menu can insert. Each only breaks equipment; the consequences come from the physics.
+export const FAULTS = [
+  ['LOOP', 'Loss of offsite power', 'Grid', 'The switchyard goes dead. Diesels must carry the plant.'],
+  ['DGA_F', 'Diesel A fails', 'Grid', 'Diesel A will not start or trips.'], ['DGB_F', 'Diesel B fails', 'Grid', 'Diesel B will not start or trips.'],
+  ['LOCA_S', 'Small coolant leak', 'Reactor coolant', 'A 3 cm crack in cold leg 1.'], ['LOCA_M', 'Medium pipe break', 'Reactor coolant', 'A 10 cm hole in cold leg 1.'], ['LOCA_L', 'Cold leg rupture', 'Reactor coolant', 'Full break of cold leg 1.'],
+  ['PORV_S', 'PORV sticks open', 'Reactor coolant', 'Pressurizer relief valve 1 opens and stays open. The block valve still works.'], ['SGTR', 'Steam generator tube rupture', 'Reactor coolant', 'Reactor water leaks into steam generator 1.'],
+  ['SEALF', 'RCP 1 seal failure', 'Reactor coolant', 'Shaft seal of coolant pump 1 blows out.'], ['RCP1_T', 'Coolant pump 1 trips', 'Reactor coolant', 'Pump 1 breaker opens and it coasts down.'],
+  ['ROD_D', 'Dropped rod', 'Reactor', 'One bank D rod falls into the core.'], ['ROD_S', 'Three rods stuck', 'Reactor', 'Three rods will not move, even on a trip.'], ['ATWS', 'Trip breakers fail', 'Reactor', 'Automatic and manual trips do not drop the rods.'],
+  ['MSLB', 'Steam line break', 'Steam & feed', 'Steam line 1 breaks inside containment.'], ['FWLB', 'Feed line break', 'Steam & feed', 'Feed line 2 breaks inside containment.'], ['MFW_T', 'Main feed pumps trip', 'Steam & feed', 'Both main feed pumps lose their breakers.'], ['AFW_F', 'Motor aux feed pumps fail', 'Steam & feed', 'Only the steam-driven auxiliary pump is left.'],
+  ['TT', 'Turbine trips', 'Turbine & cooling', 'Spurious turbine trip.'], ['GRID_R', 'Load rejection', 'Turbine & cooling', 'The transmission line opens; the generator is alone with house load.'], ['CW_F', 'Circulating pumps fail', 'Turbine & cooling', 'Condenser cooling is lost.'], ['VAC_L', 'Condenser air leak', 'Turbine & cooling', 'A failed expansion joint lets air into the condenser.'],
+  ['SW_F', 'Service water lost', 'Support systems', 'Intake clogged: no service water, so no component cooling.'], ['IA_L', 'Instrument air leak', 'Support systems', 'Air-operated valves drift to their safe positions.'], ['DCA_F', 'Battery charger A fails', 'Support systems', 'Battery A discharges.'],
+  ['PT_PZR', 'Pressure transmitter drifts low', 'Instruments', 'The control channel for pressurizer pressure reads low.'], ['LT_SG1', 'SG 1 level channel sticks', 'Instruments', 'The control channel for SG 1 level freezes.'],
+].map(([id, name, group, desc]) => ({ id, name, group, desc }));

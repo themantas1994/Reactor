@@ -1,0 +1,16 @@
+{
+  "name": "reactor-sim",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "ics": "node tools/make-ics.js",
+    "build": "node tools/build.js",
+    "dev": "node tools/build.js --serve"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0"
+  }
+}
