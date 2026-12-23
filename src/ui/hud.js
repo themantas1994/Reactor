@@ -2,7 +2,8 @@
 // malfunctions, outcome report, settings and saves, tooltip.
 import { helpFor } from './help.js';
 import { SCREENS } from './displays.js';
-import { clock as clockAt } from '../sim/grid.js';
+import { clock as clockAt, setSeason } from '../sim/grid.js';
+import { season, SEASONS } from '../sim/weather.js';
 import { PANELS, CONTROLS, METERS } from '../sim/catalog.js';
 import { FAULTS } from '../sim/faults.js';
 import { store } from './store.js';
@@ -293,14 +294,18 @@ export function createHud(game) {
     let page = drawerBody.querySelector('.grid');
     if (!page) {
       const chart = h('canvas', { width: 1024, height: 768, role: 'img', 'aria-label': 'Plan for the next day' });
-      page = h('div', { class: 'grid' }, h('p', { class: 'speech', role: 'status' }), chart, h('dl'),
+      page = h('div', { class: 'grid' }, h('p', { class: 'speech', role: 'status' }), chart, h('p', { class: 'weather' }), h('dl'),
         btn('', () => { sim.set('T_DISP', sim.ctl.T_DISP ? 0 : 1); renderGrid(); }, { class: 'primary' }),
+        h('label', { class: 'season' }, 'Season ', h('select', { id: 'season', onchange: e => { setSeason(sim.s.grid, e.target.value, sim.time); renderGrid(); } }, Object.keys(SEASONS).map(k => h('option', { value: k }, k[0].toUpperCase() + k.slice(1))))),
         h('p', { class: 'note' }, 'Remote dispatch moves the turbine load for you. You still look after the reactor: keep rods in AUTO and trim with boron. You are paid for what you deliver, less a charge when you are more than 25 MW off schedule. While off line you buy your own electricity.'));
       drawerBody.replaceChildren(page);
     }
     const say = !g.on ? `When you are synchronised we would like ${g.target} MW.` : g.start ? `Come up to ${g.target} MW at your own pace. The schedule starts when you get there.` : g.next ? `Go to ${g.next.mw} MW from ${clockAt(g.next.at)}, 5 MW per minute.` : Math.abs(g.target - g.ref) > 1 ? `Moving to ${g.target} MW. You should be passing ${Math.round(g.ref)} MW now.` : `Hold ${g.target} MW.`;
     setText(page.querySelector('.speech'), `“${g.ev ? g.ev.msg + '. ' : ''}${say}”`);
     SCREENS.grid.draw(page.querySelector('canvas').getContext('2d'), sim, 0);
+    const w = g.now, pick = page.querySelector('select'), cur = g.wx ? season(g.wx, sim.time).toLowerCase() : 'winter';
+    if (document.activeElement !== pick) pick.value = cur;
+    if (w) setText(page.querySelector('.weather'), `${w.sky}, ${w.temp.toFixed(0)} °C, wind ${Math.round(w.wind * 3.6)} km/h. ${w.temp < 8 ? 'Heating is pushing demand up.' : w.temp > 24 ? 'Air conditioning is pushing demand up.' : 'Mild weather keeps demand down.'} ${g.wind + g.solar > 1800 ? 'Wind and solar are covering a lot of it, so you are asked for less.' : 'Wind and solar are giving little, so you are needed more.'}`);
     page.querySelector('dl').replaceChildren(...[['Difference from schedule', g.on ? `${Math.round(g.dev) || 0} MW` : 'off line'], ['Price now', `$${Math.round(g.price || 0)} per MWh`], ['Energy sold', `${Math.round(g.sold)} MWh`], ['On schedule', g.tOn ? `${Math.round(100 * g.tOk / g.tOn)}% of the time` : 'no time on line yet'], ['Account', money(g.cash)]].flatMap(([a, b]) => [h('dt', null, a), h('dd', null, b)]));
     setText(page.querySelector('button'), sim.ctl.T_DISP ? 'Take local control' : 'Switch to remote dispatch');
   }

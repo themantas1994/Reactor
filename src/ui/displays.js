@@ -1,7 +1,8 @@
 // Control-room CRT screens: canvas 2D only. SCREENS[id].draw(ctx, sim, t); t = real seconds (flashing / flow animation).
 // Dense static artwork (instrument grids, P-T map) is cached offscreen; missing or non-finite values read as ---.
 
-import { shape, plan, clock, BAND } from '../sim/grid.js';
+import { plan, demand, netDemand, clock, BAND } from '../sim/grid.js';
+import { weatherAt, season } from '../sim/weather.js';
 const C = {
   bg: '#070a0d', panel: '#0d1218', edge: '#2a3440', wall: '#8592a3', dry: '#161d26', text: '#c9d4df', dim: '#8593a4', val: '#eefaff',
   title: '#12306b', green: '#2fc45e', red: '#ee3b30', amber: '#f4a900', yellow: '#f2e033', orange: '#f27a1a', cyan: '#35d3e8', grey: '#5a6570',
@@ -1263,6 +1264,7 @@ function drawLog(ctx, S) {
   if (!items.length) text(ctx, 'NO EVENTS RECORDED', 512, 400, 22, C.dim, 'center');
 }
 
+let gridCache = {};
 function drawGrid(ctx, S) {
   rect(ctx, 0, 0, 1024, 768, C.bg); titleBar(ctx, S, 1024, 'GRID DISPATCH', 22);
   const g = S.s?.grid; if (!g) { text(ctx, 'NO LINK TO DISPATCH', 512, 400, 22, C.dim, 'center'); return; }
@@ -1275,12 +1277,23 @@ function drawGrid(ctx, S) {
   rect(ctx, X, Y, W, Hh, '#020406', C.edge);
   for (let m = 0; m <= 600; m += 200) { rect(ctx, X, py(m), W, 1, '#22303c'); text(ctx, String(m), X - 8, py(m), 16, C.dim, 'right'); }
   for (let h = Math.ceil((t0 + 28800) / 10800) * 10800 - 28800; h < t0 + 86400; h += 10800) { rect(ctx, px(h), Y, 1, Hh, '#1a2630'); text(ctx, clock(h), px(h), Y + Hh + 16, 16, C.dim, 'center'); }
+  // forecasts are costly to recompute every frame: refresh once per simulated ten minutes
+  const key = Math.floor(t / 600) + '|' + g.wx?.seed + '|' + g.wx?.doy; if (!g.wx) return;
+  if (gridCache.key !== key) { gridCache = { key, p: [], d: [], n: [], x: [] }; const k0 = Math.floor(t / 600) * 600 - 4 * 3600; gridCache.t0 = k0; for (let i = 0; i <= 98; i++) { const q = k0 + i * 900; gridCache.p.push(plan(g, q)); gridCache.d.push(demand(g, q)); gridCache.n.push(netDemand(g, q)); } for (let i = 0; i < 6; i++) gridCache.x.push(weatherAt(g.wx, k0 + (4 + i * 4) * 3600)); }
+  const at = (a, s) => { const u = Math.max(0, Math.min(97.999, (s - gridCache.t0) / 900)), i = u | 0; return a[i] + (a[i + 1] - a[i]) * (u - i); }, py2 = (m) => Y + Hh - m / 13000 * Hh;
   const line = (f, col, w) => { ctx.beginPath(); for (let i = 0; i <= 96; i++) { const s = t0 + i * 900; i ? ctx.lineTo(px(s), f(s)) : ctx.moveTo(px(s), f(s)); } ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); };
-  line((s) => Y + Hh - shape(s) * Hh * 0.95, '#6fa0d0', 2); line((s) => py(plan(s)), '#f0f4f8', 3);
+  ctx.save(); ctx.beginPath(); ctx.rect(X, Y, W, Hh); ctx.clip();
+  ctx.beginPath(); for (let i = 0; i <= 96; i++) ctx.lineTo(px(t0 + i * 900), py2(at(gridCache.d, t0 + i * 900))); for (let i = 96; i >= 0; i--) ctx.lineTo(px(t0 + i * 900), py2(at(gridCache.n, t0 + i * 900))); ctx.fillStyle = '#1f5a45'; ctx.fill();
+  line((s) => py2(at(gridCache.d, s)), '#6fa0d0', 2); line((s) => py(at(gridCache.p, s)), '#f0f4f8', 3); ctx.restore();
   rect(ctx, px(t) - 1, Y, 2, Hh, C.amber); rect(ctx, px(t) - 6, py(mw) - 6, 12, 12, off ? C.dim : bad ? C.amber : ok);
-  text(ctx, 'WHITE: PLAN FOR UNIT 1 (MW)', X, 604, 17, '#f0f4f8'); text(ctx, 'BLUE: REGIONAL DEMAND (SHAPE)', 400, 604, 17, '#7fa3c7'); text(ctx, 'SQUARE: YOU, NOW', 990, 604, 17, C.text, 'right');
-  const low = (x, l, v, c = '#ffffff') => { text(ctx, l, x, 652, 17, C.text); text(ctx, v, x, 688, 30, c); };
-  low(30, 'REGIONAL DEMAND', num(g.load).toFixed(0) + ' MW'); low(290, 'PRICE', '$' + num(g.price).toFixed(0) + '/MWh'); low(490, 'ENERGY SOLD', num(g.sold).toFixed(0) + ' MWh'); low(700, 'ACCOUNT', (g.cash < 0 ? '-$' : '$') + Math.abs(g.cash).toLocaleString('en-US', { maximumFractionDigits: 0 }), g.cash < 0 ? '#ff5a4e' : ok); low(900, 'ON TIME', g.tOn > 0 ? (100 * g.tOk / g.tOn).toFixed(0) + '%' : '---');
+  text(ctx, 'WHITE: PLAN FOR UNIT 1', X, 604, 16, '#f0f4f8'); text(ctx, 'BLUE: REGIONAL DEMAND', 310, 604, 16, '#7fb0e0'); text(ctx, 'GREEN: WIND + SOLAR', 550, 604, 16, '#4fc08d'); text(ctx, 'SQUARE: YOU, NOW', 990, 604, 16, C.text, 'right');
+  const low = (x, l, v, c = '#ffffff') => { text(ctx, l, x, 634, 16, C.text); text(ctx, v, x, 662, 25, c); };
+  const w = g.now; if (w) {
+    rect(ctx, 0, 686, 1024, 82, '#0b141c'); text(ctx, `${season(g.wx, t).toUpperCase()}   ${w.sky.toUpperCase()}`, 30, 708, 20, w.storm ? C.amber : '#ffffff'); text(ctx, `${w.temp.toFixed(0)}°C   WIND ${(w.wind * 3.6).toFixed(0)} KM/H   SEA ${w.sea.toFixed(0)}°C`, 30, 742, 18, C.text);
+    text(ctx, `WIND FARMS ${num(g.wind).toFixed(0)} MW`, 470, 708, 18, '#4fc08d'); text(ctx, `SOLAR ${num(g.solar).toFixed(0)} MW`, 470, 742, 18, '#4fc08d');
+    gridCache.x.slice(1, 5).forEach((f, i) => { const q = 742 + i * 76; text(ctx, clock(gridCache.t0 + (8 + i * 4) * 3600).slice(0, 2) + 'h', q, 702, 15, C.dim, 'center'); text(ctx, f.temp.toFixed(0) + '°', q, 724, 20, '#ffffff', 'center'); text(ctx, f.sky.split(' ').pop().slice(0, 9), q, 748, 15, f.storm ? C.amber : C.text, 'center'); });
+  }
+  low(30, 'REGIONAL DEMAND', num(g.demand).toFixed(0) + ' MW'); low(290, 'PRICE', '$' + num(g.price).toFixed(0) + '/MWh'); low(490, 'ENERGY SOLD', num(g.sold).toFixed(0) + ' MWh'); low(700, 'ACCOUNT', (g.cash < 0 ? '-$' : '$') + Math.abs(g.cash).toLocaleString('en-US', { maximumFractionDigits: 0 }), g.cash < 0 ? '#ff5a4e' : ok); low(900, 'ON TIME', g.tOn > 0 ? (100 * g.tOk / g.tOn).toFixed(0) + '%' : '---');
 }
 const EMPTY = {};
 const screen = (title, w, h, fn) => ({

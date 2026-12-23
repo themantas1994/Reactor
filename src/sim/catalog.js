@@ -28,7 +28,7 @@ export const PANELS = [
   ] },
   { id: 'AUX', title: 'COOLING WATER', groups: [
     { title: 'CIRCULATING WATER', controls: [pump('CWP1', 'CIRC PUMP 1'), pump('CWP2', 'CIRC PUMP 2'), sw('CW_VENT', 'WATERBOX VENT', CO, 0)],
-      meters: [['cw.flow', 'v', 'CIRC FLOW', 'kg/s', 0, 40000], ['CWI.lvl', 'v', 'WATERBOX FILL', '%', 0, 100], ['cw.dt', 'v', 'COND ΔT', '°C', 0, 20]] },
+      meters: [['cw.flow', 'v', 'CIRC FLOW', 'kg/s', 0, 40000], ['CWI.lvl', 'v', 'WATERBOX FILL', '%', 0, 100], ['cw.dt', 'v', 'COND ΔT', '°C', 0, 20], ['sea.t', 'v', 'SEA TEMP', '°C', 0, 30]] },
     { title: 'SERVICE & COMPONENT COOLING', controls: [pump('SWP1', 'SERVICE WATER 1', 1), pump('SWP2', 'SERVICE WATER 2', 1), pump('CCP1', 'CCW PUMP 1', 1), pump('CCP2', 'CCW PUMP 2', 1), sw('CCW_MU', 'CCW SURGE MAKEUP', CAO, 1)],
       meters: [['sw.flow', 'v', 'SERVICE FLOW', 'kg/s', 0, 2000], ['ccw.flow', 'v', 'CCW FLOW', 'kg/s', 0, 1000], ['ccw.t', 'v', 'CCW SUPPLY', '°C', 0, 80, { lo: 15, hi: 40 }], ['ccw.lvl', 'v', 'SURGE TANK', '%', 0, 100, { lo: 40, hi: 60 }]] },
   ] },

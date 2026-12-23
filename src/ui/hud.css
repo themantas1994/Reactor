@@ -199,3 +199,5 @@ dialog.menu::backdrop { background: linear-gradient(90deg, #100a05b8, #100a0530 
   .readout { min-width: 0; padding-inline: 6px; } .readout span { letter-spacing: .08em; } .alarm { min-width: 92px; }
 }
 #tip p { margin: 0; padding: 4px 10px 7px; font-size: 13px; line-height: 1.35; border-top: 1px solid var(--cream-d); }
+.season { display: flex; gap: 10px; align-items: center; margin: 12px 0 4px; }
+.season select { font-size: 16px; padding: 5px 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--brown-l); }

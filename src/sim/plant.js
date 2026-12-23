@@ -159,7 +159,8 @@ export class Plant {
     J.INLK.x = F.VAC_L ? 1 : c.GLAND ? 0.012 : 0.6; J.GLS.x = c.GLAND ? 1 : 0;
 
     // ===== the grid outside, and its dispatcher
-    const gd = (s.grid ??= newGrid()); stepGrid(gd, dt, { t: this.time, mw: turb.mw, bk: turb.bk, connected: F.LOOP || F.GRID_R ? 0 : 1, house: (elec.totalLoad || 0) / MW }, (msg, pri) => this.say(msg, pri));
+    let gd = s.grid; if (!gd?.wx) { const old = gd; gd = s.grid = newGrid(); if (old) Object.assign(gd, { cash: old.cash, sold: old.sold, tOn: old.tOn, tOk: old.tOk, target: old.target, ref: old.ref, on: old.on, start: old.start }); } stepGrid(gd, dt, { t: this.time, mw: turb.mw, bk: turb.bk, connected: F.LOOP || F.GRID_R ? 0 : 1, house: (elec.totalLoad || 0) / MW }, (msg, pri) => this.say(msg, pri));
+    N.SEA.T += (gd.now.sea - N.SEA.T) * Math.min(1, dt / 7200); s.sea = N.SEA.T; // the intake follows the season
     if (c.T_DISP === 1 && gd.on) { c.T_LOAD = gd.next && this.time > gd.next.at - 1 ? gd.next.mw : gd.target; c.T_RATE = RAMP; }
 
     // ===== turbine
@@ -311,7 +312,7 @@ export class Plant {
     T['cond.p'] = N.COND.P / 1e3; T['cond.lvl'] = clamp(this.hw, 0, 100); T['cd.flow'] = J.CDX.w * J.CDX.ml;
     // turbine generator
     T['turb.rpm'] = g.rpm; T['turb.gv'] = g.gv * g.sv * 100; T['turb.vib'] = g.vib; T['turb.brgt'] = g.brgT; T['turb.oilp'] = g.oilP; T['turb.ecc'] = g.ecc; T['turb.diffx'] = g.diffx; T['gen.mw'] = Math.max(0, g.mw); T['gen.mvar'] = g.mvar; T['gen.kv'] = g.kv; T['gen.hz'] = g.hz; T['gen.sync'] = c.SYNC ? g.angle : 0; T['gen.bk'] = g.bk; T['gen.temp'] = g.statorT; T['turb.latched'] = g.latched ? 1 : 0; T['T_LATCH.st'] = T['turb.latched']; T['ROD_SEL.st'] = core.latched ? 1 : 0; T['ROD_MOVE.st'] = c.ROD_MOVE !== 1 ? 1 : 0; T['energy.mwh'] = s.energy;
-    const G = s.grid; if (G) { T['grid.hz'] = this.faults.LOOP ? 0 : G.hz; T['grid.load'] = G.load; T['grid.ref'] = G.ref; T['grid.target'] = G.target; T['grid.dev'] = G.dev || 0; T['grid.price'] = G.price || 0; T['grid.cash'] = G.cash; T['grid.score'] = G.tOn > 0 ? 100 * G.tOk / G.tOn : 0; T['T_DISP.st'] = c.T_DISP; }
+    const G = s.grid; if (G) { T['grid.hz'] = this.faults.LOOP ? 0 : G.hz; T['grid.load'] = G.load; T['grid.ref'] = G.ref; T['grid.target'] = G.target; T['grid.dev'] = G.dev || 0; T['grid.price'] = G.price || 0; T['sea.t'] = N.SEA.T; if (G.now) { T['wx.temp'] = G.now.temp; T['wx.wind'] = G.now.wind; } T['grid.cash'] = G.cash; T['grid.score'] = G.tOn > 0 ? 100 * G.tOk / G.tOn : 0; T['T_DISP.st'] = c.T_DISP; }
     // annunciators
     const A = (id, v) => this.alarm(id, v), t = this.time, hot = x.tavg > 180, lowest = Math.min(elec.dc.A, elec.dc.B), mot = Object.values(m);
     A('A_GRID', this.faults.LOOP); A('A_ESA', elec.V.ESA < 0.8); A('A_ESB', elec.V.ESB < 0.8); A('A_BUS1', elec.V.B1 < 0.8); A('A_BUS2', elec.V.B2 < 0.8); A('A_DG', !!(elec.dg.A.fault || elec.dg.B.fault)); A('A_DC', lowest < 118); A('A_IA', s.ia < 5.5); A('A_MOTOR', mot.some((o) => o.trip));
@@ -326,7 +327,7 @@ export class Plant {
 
   save() { return JSON.parse(JSON.stringify({ v: 1, time: this.time, ctl: this.ctl, s: this.s, faults: this.faults, alarms: this.alarms, log: this.log.slice(-60), net: this.net.save(), core: this.core.save(), elec: this.elec.save(), turb: this.turb.save() })); }
   load(o) {
-    o = JSON.parse(JSON.stringify(o)); this.time = o.time; Object.assign(this.ctl, defaultCtl(), o.ctl); this.s = o.s; this.faults = { ...this.faults, ...o.faults }; this.alarms = { ...this.alarms, ...o.alarms }; this.log = o.log || []; this.net.load(o.net); this.core.load(o.core); this.elec.load(o.elec); this.m = this.elec.motors; for (const id in MOTORS) this.m[id].kW = MOTORS[id][1]; this.turb.load(o.turb); this.pressed = {}; this.x = null;
+    o = JSON.parse(JSON.stringify(o)); this.time = o.time; Object.assign(this.ctl, defaultCtl(), o.ctl); this.s = o.s; this.net.N.SEA.T = o.s.sea ?? 16; this.faults = { ...this.faults, ...o.faults }; this.alarms = { ...this.alarms, ...o.alarms }; this.log = o.log || []; this.net.load(o.net); this.core.load(o.core); this.elec.load(o.elec); this.m = this.elec.motors; for (const id in MOTORS) this.m[id].kW = MOTORS[id][1]; this.turb.load(o.turb); this.pressed = {}; this.x = null;
   }
 }
 Plant.names = {}; for (const p in ALARMS) for (const [id, t, pri] of ALARMS[p]) Plant.names[id] = [t, pri];
