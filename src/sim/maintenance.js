@@ -18,7 +18,9 @@ for (const n of [1, 2]) {
   add('PORV' + n, `Pressurizer relief valve ${n}`, 'Reactor side', 'Every opening scores the seat, then it seeps. Close its block valve to stop the seep.', 'block' + n, { service: [55e3, 3, 0] });
 }
 for (const n of ['A', 'B']) add('DG' + n, `Emergency diesel ${n}`, 'Safety pumps', 'Stale and dirty: below 40% it may refuse to start when you need it.', '', { service: [22e3, 3, 0.03], replace: [260e3, 10, 0] });
-add('DISC', 'Relief tank rupture disc', 'Reactor side', 'Burst: the relief tank is open to the containment.', 'burst', { replace: [35e3, 3, 0] });
+add('DISC', 'Pressurizer relief tank', 'Reactor side', 'Fills up when relief valves open, then its disc bursts. This drains and cools it and fits a new disc.', 'burst', { replace: [35e3, 3, 0] });
+add('RWST', 'Emergency water tank (RWST)', 'Safety pumps', 'Emptied by safety injection and spray. This refills it with borated water.', 'tank', { service: [60e3, 4, 0] });
+add('SUMP', 'Containment floor', 'Safety pumps', 'Leaked water on the floor. This pumps it out and cleans it.', 'tank', { service: [40e3, 3, 0] });
 add('CORE', 'Reactor fuel', 'Reactor side', 'Cracked fuel rods leak radioactivity into the water. The reactor can still run, but it will not heal. Damaged fuel is swapped and the water cleaned.', 'open', { replace: [0, 30, 0] });
 add('CTMT', 'Containment building', 'Reactor side', 'Sealed. After a failure it leaks to the outside until it is repaired.', 'open', { replace: [1200e3, 24, 0] });
 
@@ -27,18 +29,21 @@ export const costOf = (p, id, type) => (id === 'CORE' ? Math.round(Math.min(3e6,
 const creditFor = (id) => (id === 'CORE' || id === 'CTMT' ? 3.5e6 : CREDIT); // the insurer lends for the big ones
 export const CREWS = 3, CREDIT = 500e3, DAY = 86400;
 export const RATES = { off: 0, real: 0.05, game: 1, hard: 2.5 };
-export const newUpkeep = () => { const w = {}, k = {}; for (const id in PARTS) { k[id] = 0.6 + Math.random(); w[id] = /^(DISC|CORE|CTMT)$/.test(id) ? 0 : Math.random() * 0.1; } return { w, k, jobs: [], spent: 0, rate: 'game', acc: 0, was: {}, fail: {} }; };
-export const wearOf = (p, id) => (PARTS[id].kind === 'motor' ? p.m[id].wear : id === 'TBRG' ? p.turb.wear : id === 'DISC' ? (p.s.prtBurst ? 1 : 0) : id === 'CTMT' ? (p.s.ctFail ? 1 : 0) : id === 'CORE' ? (p.core.failed > 0 ? Math.max(0.3, p.core.failed) : 0) : id.startsWith('SEAL') ? Math.max(p.s.mt.w[id], p.s.sealF[id[4] - 1]) : p.s.mt.w[id]) || 0;
+export const newUpkeep = () => { const w = {}, k = {}; for (const id in PARTS) { k[id] = 0.6 + Math.random(); w[id] = /^(DISC|CORE|CTMT|RWST|SUMP)$/.test(id) ? 0 : Math.random() * 0.1; } return { w, k, jobs: [], spent: 0, rate: 'game', acc: 0, was: {}, fail: {} }; };
+export const wearOf = (p, id) => (PARTS[id].kind === 'motor' ? p.m[id].wear : id === 'TBRG' ? p.turb.wear : id === 'DISC' ? (p.s.prtBurst ? 1 : p.net.N.PRT.lvl > 0.86 || p.net.N.PRT.T > 80 ? 0.5 : 0) : id === 'RWST' ? Math.max(0, 1 - p.net.N.RWST.lvl / 0.94) : id === 'SUMP' ? Math.min(1, p.net.N.CTMT.lvl * 45 / 1.5) : id === 'CTMT' ? (p.s.ctFail ? 1 : 0) : id === 'CORE' ? (p.core.failed > 0 ? Math.max(0.3, p.core.failed) : 0) : id.startsWith('SEAL') ? Math.max(p.s.mt.w[id], p.s.sealF[id[4] - 1]) : p.s.mt.w[id]) || 0;
+/** Take the standing water out of a node and leave its air and vapour. */
+function pumpOut(n) { const d = n.Ml * 0.995, k = n.M > 0 ? d / n.M : 0; n.M -= d; n.U -= d * n.uL; n.B *= 1 - k; n.X *= 1 - k; }
 function setWear(p, id, v) {
   if (PARTS[id].kind === 'motor') { p.m[id].wear = v; return; }
-  if (id === 'TBRG') p.turb.wear = v; else if (id === 'DISC') p.s.prtBurst = 0; else if (id === 'CTMT') { p.s.ctFail = 0; p.net.J.CTLK.Cv = 5e-7; } else if (id === 'CORE') { p.core.repair(); for (const n of p.net.nodes) n.X = 0; p.s.fuelSaid = p.s.meltSaid = 0; } else if (id.startsWith('SEAL')) p.s.sealF[id[4] - 1] = 0; if (id === 'BLADE' && v === 0) p.turb.damaged = 0; p.s.mt.w[id] = v;
+  if (id === 'TBRG') p.turb.wear = v; else if (id === 'DISC') { p.s.prtBurst = 0; p.net.fill(p.net.N.PRT, { fill: 0.7, T: 35, P: 1.2e5 }); } else if (id === 'RWST') p.net.fill(p.net.N.RWST, { fill: 0.95, T: 25, ppm: 2400 }); else if (id === 'SUMP') pumpOut(p.net.N.CTMT); else if (id === 'CTMT') { p.s.ctFail = 0; p.net.J.CTLK.Cv = 5e-7; } else if (id === 'CORE') { p.core.repair(); for (const n of p.net.nodes) n.X = 0; p.s.fuelSaid = p.s.meltSaid = 0; } else if (id.startsWith('SEAL')) p.s.sealF[id[4] - 1] = 0; if (id === 'BLADE' && v === 0) p.turb.damaged = 0; p.s.mt.w[id] = v;
 }
 export const jobOn = (p, id) => p.s.mt?.jobs.find((j) => j.id === id);
 /** '' if the job may start, otherwise what stands in the way. */
 export function blocker(p, id, type) {
   const c = PARTS[id], cost = costOf(p, id, type), u = p.s.mt; if (jobOn(p, id)) return 'work is under way';
   if (u.jobs.length >= CREWS) return `all ${CREWS} crews are busy`; if (p.s.grid.cash - cost < -creditFor(id)) return 'not enough money, even with credit';
-  if (id === 'DISC' && !p.s.prtBurst || id === 'CTMT' && !p.s.ctFail || id === 'CORE' && !p.core.failed) return 'it is intact';
+  if (id === 'RWST' && p.net.N.RWST.lvl > 0.9 || id === 'SUMP' && p.net.N.CTMT.lvl * 45 < 0.05) return 'nothing to do'; if (c.need === 'tank' && (p.s.si || p.s.cs)) return 'reset safety injection and spray first'; if (id === 'SUMP' && p.net.N.CTMT.P > 1.3e5) return 'containment pressure is still too high';
+  if (id === 'DISC' && !wearOf(p, id) || id === 'CTMT' && !p.s.ctFail || id === 'CORE' && !p.core.failed) return 'it is intact';
   if (c.need === 'open') { if (p.core.latched) return 'trip the reactor first'; if (p.net.N.HL1.T > 95 || p.net.N.PZR.P > 3.5e6) return 'cool the reactor below 95 °C and bring pressure below 3.5 MPa'; if (p.net.N.UP.lvl < 0.5) return 'refill the reactor vessel first'; } if (c.need === 'cold' && p.net.N.HL1.T > 95) return 'cool the reactor below 95 °C first'; if (c.need === 'turbine' && (p.turb.rpm > 10 || p.turb.bk)) return 'stop the turbine first (turning gear is fine)';
   if (/^pump/.test(c.need) && (p.m['RCP' + c.need[4]].n > 0.05 || p.net.N.PZR.P > 3.5e6)) return `stop coolant pump ${c.need[4]} and bring pressure below 3.5 MPa`; if (/^block/.test(c.need) && p.s.act['PBLK' + c.need[5]] > 0.02) return `close PORV block valve ${c.need[5]} first`;
   if (c.kind === 'motor' && p.m[id].cmd) return 'stop it first'; if (c.kind === 'motor' && p.m[id].n > 0.3) return 'let it coast down'; return '';
