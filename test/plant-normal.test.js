@@ -37,3 +37,7 @@ test('a held feed isolation valve says why, and opens after the reset', () => {
   const p = from('standby'); run(p, 1); p.press('SI_ACT'); run(p, 5); p.set('FWIV1', 1); run(p, 15); assert.equal(p.s.act.FWIV1, 0); assert.match(p.holding('FWIV1'), /SI RESET/); assert.ok(p.log.some((l) => /FEED ISOLATION 1 held/.test(l.msg)));
   p.press('SI_RESET'); run(p, 15); assert.equal(p.s.act.FWIV1, 1); assert.equal(p.holding('FWIV1'), '');
 });
+test('trace activity settles low instead of building up, and an old build-up clears', () => {
+  const p = run(from('full'), 10), N = p.net.N; for (const n of p.net.nodes) n.X *= 20; const before = p.net.nodes.reduce((a, n) => a + n.X, 0); N.CTMT.X = 5e-6; run(p, 1800);
+  assert.ok(p.net.nodes.reduce((a, n) => a + n.X, 0) - N.CTMT.X < 0.95 * before, 'letdown cleans the water'); assert.ok(N.CTMT.X < 4.9e-6, 'filters clean the air');
+});
