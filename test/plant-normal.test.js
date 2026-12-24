@@ -53,3 +53,10 @@ test('output is steady at low load with the long steps used at 240x', () => {
   const p = from('full'); p.s.grid = newGrid(77, 196); p.s.grid.evNext = 1e9; p.set('T_LOAD', 900); p.set('T_RATE', 90); for (let i = 0; i < 4500; i++) p.step(0.2);
   let lo = 1e9, hi = 0; for (let i = 0; i < 300; i++) { p.step(0.2); lo = Math.min(lo, p.turb.mw); hi = Math.max(hi, p.turb.mw); } assert.equal(p.s.rps, 0, p.s.tripCause); assert.ok(hi - lo < 25, `${lo} to ${hi}`);
 });
+test('charging keeps up with the largest letdown orifice, and still feeds the pump seals', () => {
+  const p = from('full', [], { LTDN_ORF: 2 }); run(p, 1500); const T = p.tags; assert.ok(T['ltdn.flow'] > 17, 'letdown ' + T['ltdn.flow']); assert.ok(T['pzr.lvl'] > 45, 'level ' + T['pzr.lvl']); assert.ok(T['seal.flow'] > 2.2, 'seals ' + T['seal.flow']); assert.ok(p.ctl.CHG_FCV < 80, 'valve ' + p.ctl.CHG_FCV);
+});
+test('the turbine cycle settles at the same point with either step length, without spikes', () => {
+  const go = (h) => { const p = from('full'); p.s.grid = newGrid(77, 196); p.s.grid.evNext = 1e9; for (let i = 0; i < 300 / h; i++) p.step(h); let lo = 1e9, hi = 0; for (let i = 0; i < 300 / h; i++) { p.step(h); lo = Math.min(lo, p.turb.mw); hi = Math.max(hi, p.turb.mw); } assert.ok(hi - lo < 25, `${h}: ${lo} to ${hi}`); return p.net.N.LPX.P; };
+  const a = go(0.1), b = go(0.2); assert.ok(Math.abs(a / b - 1) < 0.05, `${a} ${b}`);
+});

@@ -43,7 +43,7 @@ export function buildNetwork() {
   }
   N('SH', { V: 110, zb: 20, H: 1.3, T: 30, metal: 7e7, ua: 3.5e5, loss: 500, pipe: 1 });
   N('TC', { V: 42, zb: 16, H: 1, T: 30, metal: 1.9e7, ua: 1.2e5, loss: 250 }); N('MSR', { V: 380, zb: 12, H: 4, T: 30, metal: 1.4e8, ua: 2.8e5, loss: 700 });
-  N('LPX', { V: 160, zb: 13, H: 4, T: 30, metal: 5e7, ua: 1.5e5, loss: 300 });
+  N('LPX', { V: 900, zb: 13, H: 4, T: 30, metal: 5e7, ua: 1.5e5, loss: 300 });
   N('COND', { V: 3000, zb: 4, H: 10, fill: 0.1, T: 25, metal: 2.4e8, ua: 5e6 });
   N('CDH', { V: 105, zb: 1, H: 1.5, ...wet, metal: 7e7, ua: 7e5, loss: 150, pipe: 1 }); N('FPS', { V: 28, zb: 3, H: 0.9, ...wet, metal: 1.9e7, ua: 2.3e5, loss: 80, pipe: 1 });
   N('FWH', { V: 75, zb: 5, H: 1.2, ...wet, metal: 7e7, ua: 7e5, loss: 150, pipe: 1 }); N('CST', { V: 1900, zb: 1, H: 12, fill: 0.92, T: 25 });
@@ -82,7 +82,7 @@ export function buildNetwork() {
   }
   for (const k of [1, 2, 3]) J('CDP' + k, 'COND', 'CDH', { D: 0.9, za: 0, dz: 0.3, K: 4, L: 40, check: 1, pump: { h0: 330, hr: 275, q0: 1.35, eta: 0.82, npsh: 3, zs: -3 } });
   for (const k of [1, 2]) {
-    J('CHP' + k, 'CHS', 'CHD', { D: 0.12, K: 5, L: 15, check: 1, pump: { h0: 1900, hr: 1680, q0: 0.022, eta: 0.65, npsh: 4 } });
+    J('CHP' + k, 'CHS', 'CHD', { D: 0.12, K: 5, L: 15, check: 1, pump: { h0: 1950, hr: 1760, q0: 0.034, eta: 0.7, npsh: 4 } });
     J('CSP' + k, 'RWST', 'CSD', { D: 0.25, za: 0, K: 5, L: 40, check: 1, pump: { h0: 190, hr: 140, q0: 0.12, eta: 0.75, npsh: 5, zs: -18 } });
     // relief paths
     J('PORV' + k, 'PZR', 'PRT', { D: 0.12, za: 1, zb: 0.1, L: 10, Cv: 2.7e-3, choke: 1, ...V });
@@ -96,7 +96,7 @@ export function buildNetwork() {
   J('RWCH', 'RWST', 'CHS', { D: 0.2, za: 0, L: 40, check: 1, ...V });
   J('EBOR', 'BAT', 'CHS', { D: 0.1, za: 0, L: 30, Cv: 3e-3, check: 1, ...V, pump: { h0: 100, hr: 75, q0: 0.011, eta: 0.5, npsh: 1 } });
   J('MUB', 'BAT', 'VCT', { D: 0.07, za: 0, zb: 0.7, L: 30, Cv: 1.5e-3, check: 1, ...V, pump: { h0: 100, hr: 75, q0: 0.011, eta: 0.5, npsh: 1 } }); J('MUW', 'PMW', 'VCT', { D: 0.09, za: 0, zb: 0.7, L: 30, Cv: 2.1e-3, check: 1, ...V });
-  J('CHG', 'CHD', 'CL1', { D: 0.1, L: 60, Cv: 6e-4, check: 1, ...V }); J('CHMF', 'CHD', 'VCT', { D: 0.03, zb: 1, L: 20, Cv: 7e-6 }); J('AUXSP', 'CHD', 'PZR', { D: 0.05, zb: 1, L: 60, Cv: 6e-5, check: 1, ...V });
+  J('CHG', 'CHD', 'CL1', { D: 0.12, L: 60, Cv: 1.1e-3, check: 1, ...V }); J('CHMF', 'CHD', 'VCT', { D: 0.03, zb: 1, L: 20, Cv: 7e-6 }); J('AUXSP', 'CHD', 'PZR', { D: 0.05, zb: 1, L: 60, Cv: 6e-5, check: 1, ...V });
   // residual heat removal, water storage tank inside the containment
   J('RHSH', 'HL1', 'RHS', { D: 0.42, za: 0, L: 40, ...V }); J('RHSW', 'RWST', 'RHS', { D: 0.42, za: 0, L: 40, check: 1, ...V }); J('RHMF', 'RHD', 'RHS', { D: 0.06, L: 10 });
   J('SUMP', 'CTMT', 'RWST', { D: 1.2, za: 0, dz: 0.3, zb: 1, K: 4, L: 3, check: 1 }); // spilled water runs back into the tank

@@ -12,7 +12,7 @@ test('large break: blowdown, uncovery, accumulators and injection quench the cor
   let hot = 0; const p = run(from('full', ['LOCA_L']), 250, (q) => (hot = Math.max(hot, q.core.tClad))); assert.ok(hot > 500 && hot < 1200, 'peak clad ' + hot); assert.ok(p.core.tClad < 400, 'quenched ' + p.core.tClad); assert.ok(p.tags['ACC2.lvl'] < 5 && p.tags['ctmt.p'] < 450 && p.tags['RWST.lvl'] > 60 && p.tags['ctmt.p'] > 100); assert.deepEqual(finite(p), []);
 });
 test('tube rupture puts activity in the steam generator and drains the pressurizer', () => {
-  const p = run(from('full', ['SGTR']), 500); assert.ok(p.tags['pzr.lvl'] < 40 && p.tags['pzr.p'] < 15.2); assert.ok(p.net.N.SG1.X > 0 && p.net.N.SG1.B > 0);
+  const p = run(from('full', ['SGTR']), 500); assert.ok(p.tags['pzr.lvl'] < 40 && p.tags['pzr.p'] < 15.45); assert.ok(p.net.N.SG1.X > 0 && p.net.N.SG1.B > 0);
 });
 test('failed trip breakers: temperature feedback shuts the reactor down', () => {
   const p = run(from('full', ['ATWS', 'MFW_T']), 400); assert.equal(p.core.latched && 1, 1); assert.ok(p.tags['nis.pr'] < 8, 'power ' + p.tags['nis.pr']); assert.ok(p.tags['pzr.p'] < 19);

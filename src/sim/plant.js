@@ -26,7 +26,7 @@ for (const k of LOOPS) {
   if (k < 4) MOTORS['CDP' + k] = [b, 5600, ['CDP' + k], 0, 3];
 }
 Object.assign(MOTORS, {
-  CHP1: ['ESA', 750, ['CHP1'], 1, 2], CHP2: ['ESD', 750, ['CHP2'], 1, 2], CSP1: ['ESA', 400, ['CSP1'], 20, 2], CSP2: ['ESD', 400, ['CSP2'], 20, 2],
+  CHP1: ['ESA', 1050, ['CHP1'], 1, 2], CHP2: ['ESD', 1050, ['CHP2'], 1, 2], CSP1: ['ESA', 400, ['CSP1'], 20, 2], CSP2: ['ESD', 400, ['CSP2'], 20, 2],
   IAC1: ['ESA', 110, [], 35, 2], IAC2: ['ESD', 110, [], 35, 2], IAC3: ['B1', 110, [], 0, 2], CTF1: ['ESB', 250, [], 30, 3], CTF2: ['ESC', 250, [], 30, 3],
   TLOP: ['B1', 220, [], 0, 1.5], EHC: ['B2', 90, [], 0, 1], TGR: ['B1', 80, [], 0, 2], VACP: ['B2', 500, [], 0, 2], TLOE: ['DCA', 40, [], 0, 1],
 });
@@ -221,7 +221,7 @@ export class Plant {
     // --- letdown and charging
     const rhrIn = c.RHR_SRC === 1 && s.act.RHSH > 0.5, iso = !c.LTDN_ISO || s.ci || (s.ltLow = x.pzrL < 13.5 || (s.ltLow && x.pzrL < 18) ? 1 : 0) === 1 || !air;
     J.LTDN.x = this.slew('LTDN', iso ? 0 : [0.45, 0.75, 1][c.LTDN_ORF], 5, dt); J.LTRH.x = this.slew('LTRH', !iso && rhrIn && N.HL1.P < 4.5 * MW ? 0.25 : 0, 5, dt);
-    const bp = this.pi('LPCV', (N.LDL.P - (rhrIn ? 0.6 : Math.min(2.2, 0.35 * N.HL1.P / MW)) * MW) / MW, 0.4, 0.15, dt), div = c.LTDN_DIV === 1 || N.VCT.lvl > 0.78; J.LPCV.x = div ? 0 : Math.max(bp, 0.01); J.LDIV.x = div ? Math.max(bp, 0.01) : 0;
+    const bp = this.lag('LPCV', this.pi('LPCV', (N.LDL.P - (rhrIn ? 0.6 : Math.min(2.2, 0.35 * N.HL1.P / MW)) * MW) / MW, 0.4, 0.15, dt), 3, dt), div = c.LTDN_DIV === 1 || N.VCT.lvl > 0.78; J.LPCV.x = div ? 0 : Math.max(bp, 0.01); J.LDIV.x = div ? Math.max(bp, 0.01) : 0;
     const wl = Math.max(0, J.LTDN.w) + Math.max(0, J.LTRH.w), seal = LOOPS.reduce((a, q) => a + J['SEAL' + q].w, 0), eL = this.lvlProg(x.tavg) - x.pzrL; s.lvI = clamp((s.lvI || 0) + eL * 0.0015 * dt, -6, 12); const tgt = Math.max(0.3, wl - seal + eL + s.lvI); const ca = clamp((s.act.CHG_FCV ?? 0.3) + (tgt - J.CHG.w) * 0.015); J.CHG.x = this.station('CHG_FCV', s.si ? 1 : ca, dt, 6, 1);
     const swap = s.si || N.VCT.lvl < 0.06; J.RWCH.x = this.slew('RWCH', swap ? 1 : 0, 8, dt); J.VCTO.x = this.slew('VCTO', swap ? 0 : 1, 8, dt); J.EBOR.n = J.MUB.n = elec.V.ESA > 0.7 || elec.V.ESB > 0.7 ? 1 : 0;
     // --- boron makeup: blends acid and pure water into the volume control tank
