@@ -1,14 +1,15 @@
-// PWR core: 2000 MWt, 121 assemblies x 12 axial nodes. FLARE-type nodal flux with feedback,
+// EPR core: 4590 MWt, 241 assemblies x 12 axial nodes, 4.2 m active height, 89 control rods. FLARE-type nodal flux with feedback,
 // 6-group kinetics with source, decay heat, xenon/samarium, fuel/clad/coolant heat transfer,
 // cladding damage. SI units, temperatures in degC. No dependencies.
 
-const NA = 121, NZ = 12, N = NA * NZ;
-const WIDTHS = [3, 7, 9, 11, 11, 13, 13, 13, 11, 11, 9, 7, 3];
-const P0 = 2000e6, ASM_AREA = 2.19 * 12 * NA; // W rated, total clad surface m2
-const NODE_AREA = 2.19;                       // clad m2 per node
-const CF = 40.0 * 310, CC = 9.6 * 330;        // fuel, clad heat capacity per node J/K
-const GGAP = 3600;                            // fuel->clad conductance per node W/K
-const ZR_NODE = 9.6;                          // kg Zr per node
+const NA = 241, NZ = 12, N = NA * NZ, MID = 8;
+const WIDTHS = [7, 11, 13, 15, 15, 17, 17, 17, 17, 17, 17, 17, 15, 15, 13, 11, 7];
+export const P0 = 4590e6, FLOW0 = 23000; // W rated, kg/s through the core
+const HN = 1.148, ASM_AREA = 2.19 * HN * 12 * NA; // HN: node height relative to a 12 ft core; total clad surface m2
+const NODE_AREA = 2.19 * HN;                       // clad m2 per node
+const CF = 40.0 * 310 * HN, CC = 9.6 * 330 * HN;        // fuel, clad heat capacity per node J/K
+const GGAP = 3600 * HN;                            // fuel->clad conductance per node W/K
+const ZR_NODE = 9.6 * HN;                          // kg Zr per node
 
 // kinetics
 const BETAI = [0.000215, 0.001424, 0.001274, 0.002568, 0.000748, 0.000273];
@@ -32,14 +33,14 @@ const KD = 160e-5;         // Doppler per sqrt(K)
 const AB = 8.7e-5;         // boron per ppm at 715 kg/m3
 const MA = 26e-5, MB = 0.030e-5; // moderator density: linear, curvature (per kg/m3)
 const WROD = 0.265;        // fully rodded node
-const WR = 0.14, WZ = 0.07; // neutron coupling to radial / axial neighbour
+const WR = 0.14, WZ = 0.055; // neutron coupling to radial / axial neighbour
 const ALB_R = 0.45, ALB_Z = 0.4;
 const ZONE = [-0.012, -0.012, -0.014, -0.016, -0.012, 0.008, 0.028]; // k-inf vs radius (assembly pitches)
 const AXIAL_BU = [0.030, 0.014, 0.002, -0.006, -0.010, -0.011, -0.010, -0.007, -0.001, 0.007, 0.018, 0.034];
 
 // geometry
 const ASMXY = [];
-WIDTHS.forEach((w, row) => { for (let i = 0; i < w; i++) ASMXY.push([(13 - w) / 2 + i, row]); });
+WIDTHS.forEach((w, row) => { for (let i = 0; i < w; i++) ASMXY.push([(17 - w) / 2 + i, row]); });
 const NB = new Int16Array(NA * 4);
 ASMXY.forEach(([c, r], a) => [[c - 1, r], [c + 1, r], [c, r - 1], [c, r + 1]].forEach(([x, y], d) => {
   NB[a * 4 + d] = ASMXY.findIndex(p => p[0] === x && p[1] === y);
@@ -50,12 +51,13 @@ const quad8 = (a, b) => [[a, b], [-a, b], [a, -b], [-a, -b], [b, a], [-b, a], [b
 const diamond = a => [[a, 0], [-a, 0], [0, a], [0, -a]];
 const square = a => [[a, a], [-a, a], [a, -a], [-a, -a]];
 const ROD_LAYOUT = {
-  SA: quad8(4, 2), SB: quad8(5, 1), CA: diamond(2), CB: square(2), CC: diamond(4),
-  CD: [[0, 0], ...square(3)],
+  SA: [...quad8(6, 2), ...quad8(7, 1), ...quad8(5, 3)], SB: [...quad8(6, 4), ...quad8(4, 2), ...square(1), ...square(3), ...square(5)],
+  CA: [...diamond(2), ...diamond(4), ...square(2)], CB: quad8(3, 1), CC: quad8(5, 1),
+  CD: [[0, 0], ...diamond(6), ...square(4)],
 };
 const RODDEF = [];
 for (const b of BANKS) for (const [dx, dy] of ROD_LAYOUT[b]) {
-  RODDEF.push({ bank: b, asm: ASMXY.findIndex(p => p[0] === 6 + dx && p[1] === 6 + dy) });
+  RODDEF.push({ bank: b, asm: ASMXY.findIndex(p => p[0] === MID + dx && p[1] === MID + dy) });
 }
 
 // water properties (compressed/saturated liquid fit at ~15.5 MPa)
@@ -89,7 +91,7 @@ export class Core {
     this.quad = [0, 0, 0, 0];
     this.Q = [0, 0, 0];
     for (let a = 0; a < NA; a++) {
-      const [c, r] = ASMXY[a], x = c - 6, y = r - 6, rad = Math.hypot(x, y);
+      const [c, r] = ASMXY[a], x = c - MID, y = r - MID, rad = Math.hypot(x, y) * 6.2 / 8.76; // zones follow the relative radius
       const i0 = Math.min(ZONE.length - 2, Math.floor(rad)), f = Math.min(1, rad - i0);
       const zone = ZONE[i0] + (ZONE[i0 + 1] - ZONE[i0]) * f + ((x + y) & 1 ? 0.008 : -0.008);
       for (let j = 0; j < NZ; j++) {
@@ -106,7 +108,7 @@ export class Core {
     this.qw = [];
     for (let a = 0; a < NA; a++) {
       if (![0, 1, 2, 3].some(d => NB[a * 4 + d] < 0)) continue;
-      const [c, r] = ASMXY[a], x = c - 6, y = r - 6;
+      const [c, r] = ASMXY[a], x = c - MID, y = r - MID;
       [[1, -1], [-1, -1], [-1, 1], [1, 1]].forEach(([sx, sy], q) => {
         const w = (x * sx > 0 ? 1 : x === 0 ? 0.5 : 0) * (y * sy > 0 ? 1 : y === 0 ? 0.5 : 0);
         if (w) this.qw.push([q, a, w]);
@@ -125,8 +127,8 @@ export class Core {
     this.lambda = 1;
     for (let it = 0; it < 200; it++) this._shape(1, 1.4);
     this._shapeDerived();
-    // 1.128: leakage flux of the hot full-power shape relative to this uniform one
-    this.quadRef = 1.128 * this._quadRaw().reduce((s, v) => s + v, 0) / 4;
+    // 1.165: leakage flux of the hot full-power shape relative to this uniform one
+    this.quadRef = 1.165 * this._quadRaw().reduce((s, v) => s + v, 0) / 4;
     this.rods.forEach((r, i) => { r.pos = save[i]; }); this._rodFrac();
     this._refresh(this.inp, 100);
   }
@@ -192,8 +194,8 @@ export class Core {
   _nodeK(inp) {
     const { Tin, flow, P, Tsat, boron, cool } = inp;
     const { qcool, k, tl, kmat, rodf, xe, sm, tf, S } = this;
-    const w = flow / (flow + 200);                 // forced flow: enthalpy rise; else plant node temps
-    const mdot = Math.max(flow, 50) / NA, cp = cpWater(Tin);
+    const w = flow / (flow + 500);                 // forced flow: enthalpy rise; else plant node temps
+    const mdot = Math.max(flow, 100) / NA, cp = cpWater(Tin);
     const hfg = 2.3e6 * Math.pow(Math.max(0.02, 1 - P / 22.1e6), 0.38);
     const rhoV = Math.max(0.5, 6e-6 * P);
     const sqRef = Math.sqrt(565.15);
@@ -331,7 +333,7 @@ export class Core {
   _thermal(dt, inp, fission, decayW) {
     const { flow, P, Tsat, cool } = inp;
     const { tf, tc, tl, pw, hist, qcool } = this;
-    const g = Math.max(flow, 0) / 9000, hf = (31000 * Math.pow(g, 0.8) + 600) * NODE_AREA;
+    const g = Math.max(flow, 0) / FLOW0, hf = (31000 * Math.pow(g, 0.8) + 600) * NODE_AREA;
     const hsteam = (20 + 600 * Math.pow(g, 0.8)) * NODE_AREA;
     const fP = P > 2e6 ? 1 + 0.4 * (1 - P / 15.5e6) : 0.5 + 0.425 * P / 1e6;
     const chf0 = 3.2e6 * (0.3 + 0.7 * Math.sqrt(g)) * fP;

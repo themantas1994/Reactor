@@ -261,10 +261,12 @@ export class Network {
     const f = Math.min(0.3, area * Math.min(330, Math.sqrt(2 * dp / n.rg)) * dt / n.Vg), a = n.A * f, v = n.Mv * f; n.A -= a; n.M -= v; n.U -= a * CVA * n.T + a * RA * (n.T + 273.15) + v * n.hV; n.Y -= n.Y * f;
   }
   /** Extraction steam for a surface heater: solved with the flows this step; the drain arrives in `sink` as water. */
-  bleed(from, to, sink, q, hDrain, dt) {
-    const h = from.hV - hDrain, w = Math.min(q / h, 0.4 * from.Mv / dt); if (!(w > 0)) return 0;
+  bleed(from, to, sink, q, hDrain, dt, work = 0) { // work: J/kg the steam gives the turbine on its way to the tap
+    const h = from.hV - hDrain - work, w = Math.min(q / h, 0.4 * from.Mv / dt); if (!(w > 0)) return 0;
     from.sx += w; sink.sm += w; sink.su += w * hDrain; to.Q += w * h; return w;
   }
+  /** Drain pump: carries separated water forward, solved with the flows this step. */
+  drain(from, to, w, dt) { w = Math.min(w, 0.3 * from.Ml / dt); if (!(w > 0)) return; const h = from.uL + from.P / from.rl; from.sm -= w; from.su -= w * h; to.sm += w; to.su += w * h; }
   save() { return { n: Object.fromEntries(this.nodes.map((n) => [n.id, [n.M, n.A, n.U, n.T, n.Tm, n.B, n.X, n.Y]])), j: Object.fromEntries(this.juncs.map((j) => [j.id, [j.w, j.x, j.n, j.dpp]])) }; }
   load(o) {
     for (const n of this.nodes) { const s = o.n[n.id]; if (!s || n.fixed) continue; [n.M, n.A, n.U, n.T, n.Tm, n.B, n.X, n.Y] = s; n.T = solveT(n.M, n.A, n.V, n.U, n.T); this._take(n); n.Q = 0; this._enth(n); const u = evalState(n.M, n.A, n.V, n.T).U; n.C = n.UT = Math.max(1, (evalState(n.M, n.A, n.V, n.T + 0.01).U - u) / 0.01); }
