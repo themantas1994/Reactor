@@ -12,17 +12,17 @@ export const dayIndex = (t) => Math.floor((t + H0) / DAY);
 
 /** w: {seed, doy} -> conditions at simulation time t */
 export function weatherAt(w, t) {
-  const s = w.seed, doy = w.doy + (t + H0) / DAY, h = hourOf(t), dec = 0.409 * Math.sin(TAU * (doy - 81) / 365), lat = 0.75;
+  const s = w.seed, doy = w.doy + (t + H0) / DAY, h = hourOf(t), dec = 0.409 * Math.sin(TAU * (doy - 81) / 365), lat = 0.38; // 22 degrees north, the south coast of China
   const front = noise(s, 1, t, 2.2 * DAY), local = noise(s, 2, t, 5 * 3600), mass = noise(s, 3, t, 3.6 * DAY), gust = noise(s, 4, t, 1500);
   const cloud = clamp(0.45 - 0.75 * front + 0.35 * local), press = 1014 + 20 * front;
   const sun = Math.max(0, Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(TAU * (h - 12.5) / 24));
   const slope = Math.abs(noise(s, 1, t + 10800, 2.2 * DAY) - noise(s, 1, t - 10800, 2.2 * DAY)); // pressure changing fast means wind
   const wind = Math.max(0.3, 4.5 + 7 * Math.max(0, -front) + 45 * slope + 2.5 * local + 1.6 * gust);
-  const temp = 11 - 10 * Math.cos(TAU * (doy - 25) / 365) + 7 * mass + 5.5 * (1 - 0.6 * cloud) * Math.cos(TAU * (h - 15.5) / 24);
+  const temp = 22.5 - 7.5 * Math.cos(TAU * (doy - 25) / 365) + 4 * mass + 4.5 * (1 - 0.6 * cloud) * Math.cos(TAU * (h - 15.5) / 24);
   const rain = clamp((cloud - 0.72) * 3.2) * clamp(0.6 + 0.6 * noise(s, 5, t, 3600));
-  const storm = wind > 17 || (temp > 19 && rain > 0.55) ? 1 : 0;
-  const sea = 12 - 6 * Math.cos(TAU * (doy - 55) / 365) + 1.2 * mass;
-  const sky = storm ? (temp > 12 ? 'Thunderstorms' : 'Storm') : rain > 0.12 ? (temp < 0.5 ? 'Snow' : rain > 0.5 ? 'Heavy rain' : 'Rain') : cloud > 0.75 ? 'Overcast' : cloud > 0.35 ? 'Cloudy' : sun > 0 ? 'Sunny' : 'Clear';
+  const storm = wind > 17 || (temp > 24 && rain > 0.55) ? 1 : 0;
+  const sea = 22.5 - 5.5 * Math.cos(TAU * (doy - 55) / 365) + 1 * mass;
+  const sky = storm ? (temp > 18 ? (wind > 24 ? 'Typhoon' : 'Thunderstorms') : 'Storm') : rain > 0.12 ? (temp < 0.5 ? 'Snow' : rain > 0.5 ? 'Heavy rain' : 'Rain') : cloud > 0.75 ? 'Overcast' : cloud > 0.35 ? 'Cloudy' : sun > 0 ? 'Sunny' : 'Clear';
   return { temp, wind, cloud, rain, storm, sun, press, sea, sky };
 }
 export const season = (w, t) => ['Winter', 'Spring', 'Summer', 'Autumn'][Math.floor((((w.doy + t / DAY + 10) % 365 + 365) % 365) / 91.25) % 4];
@@ -31,4 +31,4 @@ export const season = (w, t) => ['Winter', 'Spring', 'Summer', 'Autumn'][Math.fl
 export const WIND_CAP = 2400, SOLAR_CAP = 2000;
 export const windPower = (v) => (v < 3 || v > 25 ? 0 : WIND_CAP * Math.min(1, Math.pow((v - 2) / 10, 2.2)));
 export const solarPower = (x) => SOLAR_CAP * x.sun * (1 - 0.8 * x.cloud * x.cloud);
-export const comfortLoad = (x) => 115 * Math.max(0, 15 - x.temp + 0.15 * Math.max(0, x.wind - 5)) + 190 * Math.max(0, x.temp - 22) + 260 * x.cloud * (x.sun > 0 ? 1 : 0);
+export const comfortLoad = (x) => 115 * Math.max(0, 15 - x.temp + 0.15 * Math.max(0, x.wind - 5)) + 190 * Math.max(0, x.temp - 24) + 260 * x.cloud * (x.sun > 0 ? 1 : 0);

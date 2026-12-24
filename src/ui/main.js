@@ -57,7 +57,7 @@ async function boot(data = {}) {
     started: false, paused: true, actual: 1, ring: [], seen: {}, random: null,
 
     /** A save wrapper: the plant plus what the operator has ticked off. */
-    snapshot() { return { game: 'unit1', v: 1, sim: sim.save(), ticks: copy(hud.ticks()) }; },
+    snapshot() { return { game: 'unit1', v: 2, sim: sim.save(), ticks: copy(hud.ticks()) }; },
 
     /** Load a plant state; restores the old one and throws if it cannot be run. */
     restore(state) {
@@ -93,6 +93,7 @@ async function boot(data = {}) {
     /** Load a save wrapper (slot, autosave, pasted text). */
     loadWrapper(w) {
       if (!w?.sim?.ctl) throw new Error('This is not a Unit 1 save.');
+      if (!w.sim.net?.n?.SG4) throw new Error('This save is from the old 600 MW plant. Its pipes and core do not fit the new one.');
       game.restore(w.sim);
       hud.setTicks(w.ticks || {});
       game.ring = [];

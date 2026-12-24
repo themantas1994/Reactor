@@ -1278,6 +1278,7 @@ export class Room {
         const st = sim.tags[d.id + '.st'];
         text = c.range[sim.ctl[d.id]] ?? '';
         if (st !== undefined) text += ' · ' + ['stopped / closed', 'running / open', 'in transit', 'FAULT / TRIPPED'][st];
+        if (text.startsWith('AUTO') && (st === 0 || st === 1)) text += st ? ', the plant is keeping it on' : ', waiting until it is needed';
         const why = sim.holding?.(d.id); if (why) text += ' · HELD: ' + why;
       } else if (c.type === 'knob') text = `${(+sim.ctl[d.id]).toFixed(c.range[1] - c.range[0] <= 20 ? 2 : 0)} ${c.range[2]}`;
       else if (c.type === 'ma') text = `${sim.ctl[d.id + '.auto'] ? 'AUTO' : 'MANUAL'} · demand ${Math.round(sim.ctl[d.id])}% · output ${Math.round(sim.tags[d.id + '.out'] ?? 0)}%`;

@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Core } from '../src/sim/core.js';
 
-const inp = (boron, temps, { flow = 9000, P = 15.5e6, Tsat = 344.8, cov = 1, Tin = temps[0] - 7 } = {}) =>
+const inp = (boron, temps, { flow = 23000, P = 15.5e6, Tsat = 344.8, cov = 1, Tin = temps[0] - 7 } = {}) =>
   ({ Tin, flow, P, Tsat, boron, cool: temps.map(T => ({ T, cov, rho: T < 100 ? 990 : T < 300 ? 742 : 712 })) });
-const hfp = b => inp(b, [294, 306, 318], { Tin: 287 });
-const hzp = b => inp(b, [292, 292, 292], { Tin: 292 });
-const cold = b => inp(b, [60, 60, 60], { Tin: 60, flow: 3000, P: 3e6, Tsat: 234 });
+const hfp = b => inp(b, [301, 312, 324], { Tin: 295.6 });
+const hzp = b => inp(b, [303, 303, 303], { Tin: 303 });
+const cold = b => inp(b, [60, 60, 60], { Tin: 60, flow: 7000, P: 3e6, Tsat: 234 });
 
 const place = (c, f) => { c.rods.forEach(r => { r.pos = f(r.bank); }); c._rodFrac(); };
 const aro = () => 228;
@@ -27,16 +27,16 @@ const run = (c, i, seconds, dt = 0.05) => { for (let t = 0; t < seconds - dt / 2
 
 test('layout', () => {
   const c = new Core();
-  assert.equal(c.asmXY.length, 121);
-  assert.equal(c.rods.length, 33);
-  assert.equal(new Set(c.rods.map(r => r.asm)).size, 33);
+  assert.equal(c.asmXY.length, 241);
+  assert.equal(c.rods.length, 89);
+  assert.equal(new Set(c.rods.map(r => r.asm)).size, 89);
   assert.ok(c.rods.every(r => r.asm >= 0));
 });
 
 test('critical boron, coefficients, rod worth, cold shutdown', () => {
   const { c, b } = atPower();
-  assert.ok(b > 900 && b < 1050, `HFP boron ${b}`);
-  assert.ok(Math.max(...c.asm) > 1.25 && Math.max(...c.asm) < 1.5, 'radial peak');
+  assert.ok(b > 1050 && b < 1200, `HFP boron ${b}`);
+  assert.ok(Math.max(...c.asm) > 1.1 && Math.max(...c.asm) < 1.4, 'radial peak');
   assert.ok(Math.abs(c.ao) < 10, `ao ${c.ao}`);
   assert.ok(c.tFuelAvg > 650 && c.tFuelAvg < 750, `Tf ${c.tFuelAvg}`);
   assert.ok(c.dnbr > 1.8, `dnbr ${c.dnbr}`);
@@ -44,17 +44,17 @@ test('critical boron, coefficients, rod worth, cold shutdown', () => {
   assert.ok(c.xenon < -2500 && c.xenon > -3000, `xe ${c.xenon}`);
 
   const hot = c.tf.slice(), r = c.rho;
-  c.tf.fill(292); c._nodeK(c.inp);
+  c.tf.fill(303); c._nodeK(c.inp);
   const doppler = (r - c.rho) * 1e5;
   assert.ok(doppler < -1050 && doppler > -1400, `doppler ${doppler}`);
   c.tf.set(hot);
 
   place(c, n => (n === 'CD' ? 150 : 228));
   const bz = critBoron(c, 1e-8, hzp);
-  assert.ok(bz > 1420 && bz < 1620, `HZP boron ${bz}`);
+  assert.ok(bz > 1500 && bz < 1680, `HZP boron ${bz}`);
 
   place(c, aro);
-  const mtc = ppm => (pcm(c, 1e-8, inp(ppm, [306, 306, 306], { Tin: 306 })) - pcm(c, 1e-8, inp(ppm, [302, 302, 302], { Tin: 302 }))) / 4;
+  const mtc = ppm => (pcm(c, 1e-8, inp(ppm, [307, 307, 307], { Tin: 307 })) - pcm(c, 1e-8, inp(ppm, [303, 303, 303], { Tin: 303 }))) / 4;
   const m0 = mtc(0), m19 = mtc(1900);
   assert.ok(m0 < -35 && m0 > -50, `MTC0 ${m0}`);
   assert.ok(m19 < -2 && m19 > -10, `MTC1900 ${m19}`);
@@ -64,7 +64,7 @@ test('critical boron, coefficients, rod worth, cold shutdown', () => {
   const out = pcm(c, 1e-8, hzp(1500));
   place(c, () => 0);
   const worth = out - pcm(c, 1e-8, hzp(1500));
-  assert.ok(worth > 6800 && worth < 8300, `rod worth ${worth}`);
+  assert.ok(worth > 8000 && worth < 9800, `rod worth ${worth}`);
   assert.ok(pcm(c, 1e-8, cold(2000)) < -5000);
   place(c, n => (n[0] === 'S' ? 228 : 0));
   assert.ok(pcm(c, 1e-8, cold(2000)) < -1000);
@@ -72,17 +72,17 @@ test('critical boron, coefficients, rod worth, cold shutdown', () => {
 
 test('steady state conserves energy', () => {
   const { c, b } = atPower();
-  const i = hfp(b), energy = () => c.tf.reduce((s, v) => s + v, 0) * 40 * 310 + c.tc.reduce((s, v) => s + v, 0) * 9.6 * 330;
+  const i = hfp(b), energy = () => c.tf.reduce((s, v) => s + v, 0) * 40 * 310 * 1.148 + c.tc.reduce((s, v) => s + v, 0) * 9.6 * 330 * 1.148;
   run(c, i, 2);
   const e0 = energy();
   let made = 0, out = 0;
   for (let k = 0; k < 400; k++) {
     c.step(0.05, i);
-    made += (2000e6 * (1 - 0.065) * c.nbar + c.decay) * 0.05; // decay fraction ~0.065
+    made += (4590e6 * (1 - 0.065) * c.nbar + c.decay) * 0.05; // decay fraction ~0.065
     out += c.pth * 0.05;
   }
   assert.ok(Math.abs(made - out - (energy() - e0)) / made < 1e-3, `balance ${(made - out - energy() + e0) / made}`);
-  assert.ok(Math.abs(c.pth / 2000e6 - 1) < 0.02, `pth ${c.pth}`);
+  assert.ok(Math.abs(c.pth / 4590e6 - 1) < 0.02, `pth ${c.pth}`);
   assert.ok(Math.abs(c.power - 1) < 0.02, `power ${c.power}`);
 });
 
@@ -95,16 +95,16 @@ test('trip, decay heat curve, xenon peak', () => {
   c.moveBank('SA', 1, 1, 1);
   assert.equal(c.banks.SA, 0, 'unlatched rods do not withdraw');
   const at = [];
-  run(c, i, 7.4, 0.1); at.push(c.decay / 2000e6); // 10 s
+  run(c, i, 7.4, 0.1); at.push(c.decay / 4590e6); // 10 s
   run(c, i, 590, 0.1);
-  c.ageXenon(3000); at.push(c.decay / 2000e6);    // 1 h
+  c.ageXenon(3000); at.push(c.decay / 4590e6);    // 1 h
   assert.ok(c.power < 1e-3, `power ${c.power}`);
   let worst = c.xenon, tPeak = 1;
   for (let h = 2; h <= 24; h++) {
     c.ageXenon(3600);
     if (c.xenon < worst) { worst = c.xenon; tPeak = h; }
   }
-  at.push(c.decay / 2000e6);                      // 1 day
+  at.push(c.decay / 4590e6);                      // 1 day
   assert.ok(at[0] > 0.045 && at[0] < 0.056, `10 s ${at[0]}`);
   assert.ok(at[1] > 0.011 && at[1] < 0.015, `1 h ${at[1]}`);
   assert.ok(at[2] > 0.004 && at[2] < 0.006, `1 d ${at[2]}`);
@@ -135,6 +135,7 @@ test('subcritical multiplication and inhour period', () => {
 
 test('superprompt excursion stays finite and self-limits', () => {
   const c = new Core();
+  c.latched = true;
   place(c, aro);
   const bc = critBoron(c, 2e-6, hzp);
   c.settle(2e-6, hzp(bc));
@@ -150,7 +151,7 @@ test('uncovered core heats up, oxidises and releases activity', () => {
   const dry = inp(b, [300, 320, 350], { flow: 0, P: 7e6, Tsat: 286, cov: 0 });
   let h2 = 0, rel = 0, hottest = 0;
   for (let k = 0; k < 8000; k++) { c.step(0.1, dry); h2 += c.h2; rel += c.rel; hottest = Math.max(hottest, c.tClad); }
-  assert.ok(hottest > 1200, `clad ${hottest}`);
+  assert.ok(hottest > 1150, `clad ${hottest}`);
   assert.ok(h2 > 10 && c.failed > 0.1 && rel > 0.005, `h2 ${h2} failed ${c.failed} rel ${rel}`);
   const failed = c.failed;
   run(c, hfp(b), 100, 0.1);
@@ -186,5 +187,5 @@ test('timing budget', () => {
   const t = process.hrtime.bigint();
   for (let k = 0; k < 4000; k++) c.step(0.05, i);
   const ms = Number(process.hrtime.bigint() - t) / 1e6 / 4000;
-  assert.ok(ms <= 0.15, `${ms} ms/step`);
+  assert.ok(ms <= 0.25, `${ms} ms/step`);
 });

@@ -57,7 +57,7 @@ act(name, id, v) { if (name === 'fault') this.faults[id] = v; }
         T[tag] = (lo + hi) / 2 + (hi - lo) * (s - 0.5);
       } else T[tag] = m.min + (m.max - m.min) * s;
     }
-    T['grid.kv'] = 345; T.lights = this.dark ? 0 : 1;
+    T['grid.kv'] = 500; T.lights = this.dark ? 0 : 1;
     for (const id in CONTROLS) if (CONTROLS[id].type === 'ma') {
       const goal = this.ctl[id + '.auto'] ? 50 + 30 * Math.sin(t * 0.1 + id.length) : this.ctl[id];
       const cur = T[id + '.out'] ?? goal;

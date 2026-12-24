@@ -329,7 +329,7 @@ export function createHud(game) {
       const due = Object.keys(PARTS).filter(id => wearOf(sim, id) > 0.25).sort((a, b) => wearOf(sim, b) - wearOf(sim, a)), rest = Object.keys(PARTS).filter(id => !due.includes(id));
       const groups = [...(due.length ? [['Needs attention', due]] : []), ...[...new Set(rest.map(id => PARTS[id].group))].map(n => [n, rest.filter(id => PARTS[id].group === n)])];
       care.rate = h('select', { id: 'wear-rate', onchange: e => { sim.act('wearRate', e.target.value); } }, [['off', 'No wear'], ['real', 'True to life (very slow)'], ['game', 'Normal'], ['hard', 'Harsh']].map(([v, t]) => h('option', { value: v }, t)));
-      care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so swap to its partner first.'),
+      care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so start a spare first.'),
         h('p', { class: 'purse' }, 'Account ', care.money, care.crews, care.spent), h('label', { class: 'season' }, 'Wear ', care.rate),
         groups.map(([n, ids]) => h('fieldset', null, h('legend', null, n), ids.map(row))));
       drawerBody.replaceChildren(care.el);
@@ -493,7 +493,7 @@ export function createHud(game) {
           ['Knobs', 'Drag up or down, or use the wheel'], ['Zoom to an instrument', 'Double-click or double-tap'], ['Panels, seat', '1 to 7, 0'],
           ['Pause', 'Space'], ['Procedures', 'P or B'], ['Malfunctions', 'F'], ['Grid demand', 'G'], ['Maintenance', 'M'], ['Menu', 'Esc'],
         ].map(([a, b]) => [h('dt', null, a), h('dd', null, b)])))),
-      h('div', { class: 'foot' }, h('span', null, '2000 MWt, two-loop PWR'), h('span', null, 'Dwg U1-001 rev A')));
+      h('div', { class: 'foot' }, h('span', null, '4590 MWt, four-loop EPR'), h('span', null, 'Dwg U1-001 rev A')));
     d.showModal();
     (d.querySelector('.body > .primary') || starts[0]).focus({ preventScroll: true });
     d.scrollTop = 0;
@@ -544,7 +544,7 @@ export function createHud(game) {
 
   // --------------------------------------------------------------- props ---
   function phone() {
-    const mw = Math.max(0, Math.round(sim.tags['gen.mw'] || 0)), g = sim.s?.grid, want = g?.next?.mw ?? g?.target ?? 600;
+    const mw = Math.max(0, Math.round(sim.tags['gen.mw'] || 0)), g = sim.s?.grid, want = g?.next?.mw ?? g?.target ?? 1750;
     const ask = !g?.on ? `We have nothing from you yet. When you are ready to synchronize, we would like ${want} MW.`
       : `I show you at ${mw} MW against a schedule of ${Math.round(g.ref)}. ${g.ev ? g.ev.msg + '. ' : ''}${g.next ? `Go to ${want} MW from ${clockAt(g.next.at)}.` : `We want ${want} MW, no faster than 5 MW a minute.`}`;
     sheet('Plant phone', h('p', { class: 'who' }, 'Grid load dispatcher'), h('p', { class: 'speech' }, `“Unit 1, this is dispatch. ${ask}”`));
