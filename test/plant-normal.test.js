@@ -49,3 +49,7 @@ test('the 0.2 s steps used at 240x give the same plant as 0.1 s steps', () => {
   const a = go(0.1), b = go(0.2);
   assert.ok(Math.abs(a.core.n - b.core.n) < 0.01); assert.ok(Math.abs(a.net.N.PZR.P - b.net.N.PZR.P) < 1e5); assert.ok(Math.abs(a.net.N.HL1.T - b.net.N.HL1.T) < 0.8); assert.deepEqual(finite(b), []);
 });
+test('output is steady at low load with the long steps used at 240x', () => {
+  const p = from('full'); p.s.grid = newGrid(77, 196); p.s.grid.evNext = 1e9; p.set('T_LOAD', 900); p.set('T_RATE', 90); for (let i = 0; i < 4500; i++) p.step(0.2);
+  let lo = 1e9, hi = 0; for (let i = 0; i < 300; i++) { p.step(0.2); lo = Math.min(lo, p.turb.mw); hi = Math.max(hi, p.turb.mw); } assert.equal(p.s.rps, 0, p.s.tripCause); assert.ok(hi - lo < 25, `${lo} to ${hi}`);
+});

@@ -33,7 +33,7 @@ const KD = 160e-5;         // Doppler per sqrt(K)
 const AB = 8.7e-5;         // boron per ppm at 715 kg/m3
 const MA = 26e-5, MB = 0.030e-5; // moderator density: linear, curvature (per kg/m3)
 const WROD = 0.265;        // fully rodded node
-const WR = 0.14, WZ = 0.055; // neutron coupling to radial / axial neighbour
+const WR = 0.14, WZ = 0.085; // neutron coupling to radial / axial neighbour; axial value keeps the 4.2 m core just stable against xenon swings
 const ALB_R = 0.45, ALB_Z = 0.4;
 const ZONE = [-0.012, -0.012, -0.014, -0.016, -0.012, 0.008, 0.028]; // k-inf vs radius (assembly pitches)
 const AXIAL_BU = [0.030, 0.014, 0.002, -0.006, -0.010, -0.011, -0.010, -0.007, -0.001, 0.007, 0.018, 0.034];
@@ -96,7 +96,7 @@ export class Core {
       const zone = ZONE[i0] + (ZONE[i0 + 1] - ZONE[i0]) * f + ((x + y) & 1 ? 0.008 : -0.008);
       for (let j = 0; j < NZ; j++) {
         const i = a * NZ + j;
-        this.kmat[i] = K0 + zone + AXIAL_BU[j] + 0.0022 * (j - 5.5) / 5.5;
+        this.kmat[i] = K0 + zone + AXIAL_BU[j] + 0.0045 * (j - 5.5) / 5.5;
         let s = 1 - 4 * WR - 2 * WZ;
         for (let d = 0; d < 4; d++) if (NB[a * 4 + d] < 0) s += ALB_R * WR;
         if (j === 0) s += ALB_Z * WZ;

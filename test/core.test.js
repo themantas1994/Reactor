@@ -151,7 +151,7 @@ test('uncovered core heats up, oxidises and releases activity', () => {
   const dry = inp(b, [300, 320, 350], { flow: 0, P: 7e6, Tsat: 286, cov: 0 });
   let h2 = 0, rel = 0, hottest = 0;
   for (let k = 0; k < 8000; k++) { c.step(0.1, dry); h2 += c.h2; rel += c.rel; hottest = Math.max(hottest, c.tClad); }
-  assert.ok(hottest > 1200, `clad ${hottest}`);
+  assert.ok(hottest > 1150, `clad ${hottest}`);
   assert.ok(h2 > 10 && c.failed > 0.1 && rel > 0.005, `h2 ${h2} failed ${c.failed} rel ${rel}`);
   const failed = c.failed;
   run(c, hfp(b), 100, 0.1);

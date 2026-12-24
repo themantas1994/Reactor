@@ -329,7 +329,7 @@ export function createHud(game) {
       const due = Object.keys(PARTS).filter(id => wearOf(sim, id) > 0.25).sort((a, b) => wearOf(sim, b) - wearOf(sim, a)), rest = Object.keys(PARTS).filter(id => !due.includes(id));
       const groups = [...(due.length ? [['Needs attention', due]] : []), ...[...new Set(rest.map(id => PARTS[id].group))].map(n => [n, rest.filter(id => PARTS[id].group === n)])];
       care.rate = h('select', { id: 'wear-rate', onchange: e => { sim.act('wearRate', e.target.value); } }, [['off', 'No wear'], ['real', 'True to life (very slow)'], ['game', 'Normal'], ['hard', 'Harsh']].map(([v, t]) => h('option', { value: v }, t)));
-      care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so swap to its partner first.'),
+      care.el = h('div', { class: 'care' }, h('p', { class: 'intro' }, 'Everything wears as you use it. Repairs take the equipment out of service, so start a spare first.'),
         h('p', { class: 'purse' }, 'Account ', care.money, care.crews, care.spent), h('label', { class: 'season' }, 'Wear ', care.rate),
         groups.map(([n, ids]) => h('fieldset', null, h('legend', null, n), ids.map(row))));
       drawerBody.replaceChildren(care.el);

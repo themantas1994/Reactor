@@ -12,7 +12,7 @@ const cache = new URL('.ics.json', import.meta.url), want = (id) => !only || onl
 if (want('cold')) keep('cold', A.coldShutdown());
 let p;
 if (want('standby') || want('roll')) {
-  p = A.hotStandby(); p.targetB = 1690; A.run(p, 600); keep('standby', p);
+  p = A.hotStandby(); p.targetB = 1645; A.run(p, 600); keep('standby', p);
   A.STAGES.slice(0, 5).forEach((f) => f(p, p.ctl, p.tags, () => {})); p.ctl.ROD_MOVE = 1; keep('roll', p);
 }
 if (want('ramp')) { p = new Plant(); p.load(S.roll); A.STAGES.slice(5).forEach((f) => f(p, p.ctl, p.tags, (m) => console.log(m, A.status(p)))); fs.writeFileSync(cache, JSON.stringify(p.save())); }
