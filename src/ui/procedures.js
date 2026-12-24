@@ -63,13 +63,13 @@ export const PROCEDURES = [
     { text: 'Set steam dump mode to T-AVG and rod bank select to AUTO.', ctl: ['DUMP_MODE', 'ROD_SEL'], done: all(c('DUMP_MODE', 1), c('ROD_SEL', 7)) },
   ] },
   { id: 'raise', code: 'GOP-5', group: 'Running', title: 'Raise power to 100%', intro: 'Turbine first, reactor follows. Allow two hours of plant time.', steps: [
-    { text: 'Set LOAD TARGET to 1750 MW at 15 MW/min.', ctl: ['T_LOAD', 'T_RATE'], done: all((s) => s.ctl.T_LOAD >= 1700) },
+    { text: 'Set LOAD TARGET to 1720 MW at 15 MW/min. Stay at or below 100% on POWER RANGE.', ctl: ['T_LOAD', 'T_RATE'], done: all((s) => s.ctl.T_LOAD >= 1700) },
     { text: 'Keep bank D between 120 and 210 steps by diluting when it gets high.', ctl: ['bank.CD', 'MU_MODE'], why: 'Rods in AUTO follow the turbine, but they have little reach. Boron does the heavy lifting.' },
     { text: 'Expect xenon to build for the next day. Dilute a little at a time to cancel it.', ctl: 'boron', why: 'Xenon-135 is a fission by-product that swallows neutrons. It is worth almost as much as a third of all the rods.' },
     { text: 'Watch axial offset. Correct it with small bank D moves.', ctl: 'axial.offset' },
     { text: 'Reach 95% thermal power and hold.', ctl: ['pwr.th', 'gen.mw'], done: ge('nis.pr', 94) },
   ] },
-  { id: 'demand', code: 'GOP-7', group: 'Running', title: 'Follow grid demand', intro: 'The dispatcher schedules your output between 900 and 1750 MW. Time of day, weekday and weather all move it.', steps: [
+  { id: 'demand', code: 'GOP-7', group: 'Running', title: 'Follow grid demand', intro: 'The dispatcher schedules your output between 900 and 1720 MW, less in warm sea water. Time of day, weekday and weather all move it.', steps: [
     { text: 'Read the order on the GRID DISPATCH screen, or press G.', ctl: ['grid', 'grid.ref'], why: 'The white line is the plan for the next day. The square is you.' },
     { text: 'Check the weather along the bottom of the screen and plan ahead.', ctl: 'grid', why: 'Cold brings heating demand, heat brings air conditioning. Strong wind and bright sun let wind and solar farms take your place. Above 25 m/s wind farms shut down, and demand on you can jump.' },
     { text: 'Set LOAD TARGET to the ordered output and LOAD RATE to 15 MW/min, or turn LOAD DISPATCH to REMOTE.', ctl: ['T_LOAD', 'T_RATE', 'T_DISP'], done: (s) => !!s.s?.grid?.on && Math.abs(s.s.grid.dev) < 60 },

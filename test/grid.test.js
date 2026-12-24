@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { from, run } from './helpers.js';
-import { newGrid, stepGrid, plan, demand, setSeason } from '../src/sim/grid.js';
+import { capability, newGrid, stepGrid, plan, demand, setSeason } from '../src/sim/grid.js';
 import { weatherAt, season, comfortLoad, windPower } from '../src/sim/weather.js';
 
 test('grid frequency stays near 50 Hz, dips when the unit is lost and recovers', () => {
@@ -28,4 +28,8 @@ test('weather follows the seasons and moves demand', () => {
 });
 test('frequency stays within sane limits through storms and events', () => {
   for (const s of [3, 5, 9]) { const g = newGrid(s, s * 60); for (let t = 0; t < 86400; t += 0.5) { stepGrid(g, 0.5, { t, mw: g.ref, bk: 1, connected: 1, house: 90 }, () => {}); if (t > 600) assert.ok(g.hz > 49.4 && g.hz < 50.6, `${s} ${t} ${g.hz}`); } }
+});
+test('dispatch never keeps asking for more than the reactor can make at 100%', () => {
+  const g = newGrid(77, 210); g.evNext = 1e9; g.target = g.ref = 1750; g.on = 1; let t = 0; const cap = capability(g, 0); assert.ok(cap <= 1710 && cap >= 1650, 'summer ' + cap); assert.ok(capability(newGrid(77, 45), 0) <= 1720);
+  for (; t < 3 * 3600; t += 10) stepGrid(g, 10, { t, mw: g.ref, bk: 1, connected: 1, house: 100 }, () => {}); assert.ok(g.target <= capability(g, t) + 10, `${g.target} ${capability(g, t)}`);
 });
