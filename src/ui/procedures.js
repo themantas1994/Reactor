@@ -58,7 +58,7 @@ export const PROCEDURES = [
     { text: 'Turn on excitation and the synchroscope.', ctl: ['EXC', 'SYNC'], done: all(c('EXC', 1), c('SYNC', 1), ge('gen.kv', 22)) },
     { text: 'Set speed to 1502 rpm so the pointer turns slowly clockwise. Hold GENERATOR BREAKER at CLOSE as it passes 0.', ctl: ['GEN_BK', 'gen.sync', 'T_SPD'], done: ge('gen.bk', 1), why: 'The generator must match the grid in voltage, speed and phase. Close it far out of step and the grid wrenches the shaft into line.' },
     { text: 'Set LOAD TARGET to 230 MW at 30 MW/min.', ctl: ['T_LOAD', 'T_RATE'], done: ge('gen.mw', 210) },
-    { text: 'Start condensate pump 2 and main feed pumps 2 and 3.', ctl: ['CDP2', 'MFP2', 'MFP3'], done: all(ge('CDP2.n', 0.9), ge('MFP2.n', 0.9), ge('MFP3.n', 0.9)), why: 'Full power needs two condensate pumps and three feed pumps. The last one of each is a spare.' },
+    { text: 'Start condensate pump 2 and main feed pumps 2 and 3. Put condensate pump 3 and feed pump 4 in AUTO.', ctl: ['CDP2', 'MFP2', 'MFP3', 'CDP3', 'MFP4'], done: all(ge('CDP2.n', 0.9), ge('MFP2.n', 0.9), ge('MFP3.n', 0.9)), why: 'Full power needs two condensate pumps and three feed pumps. The last one of each is a spare and starts by itself if another trips.' },
     { text: 'Close all four unit auxiliary transformer breakers.', ctl: ['BK_UAT1', 'BK_UAT2', 'BK_UAT3', 'BK_UAT4'], done: four((k) => c('BK_UAT' + k, 1)), why: 'The plant now runs on its own electricity.' },
     { text: 'Set steam dump mode to T-AVG and rod bank select to AUTO.', ctl: ['DUMP_MODE', 'ROD_SEL'], done: all(c('DUMP_MODE', 1), c('ROD_SEL', 7)) },
   ] },

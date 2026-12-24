@@ -36,7 +36,9 @@ for (const k of LOOPS) for (const [v, t] of [['MSIV', 5], ['MSBV', 10], ['FWIV',
 const VENTED = ['CDH', 'FPS', 'FWH', ...LOOPS.flatMap((k) => ['FL' + k, 'AF' + k]), 'SID', 'CHD', 'CHS', 'RHS', 'RHD', 'CCD', 'SWD'];
 // air compressors in AUTO: start below the first pressure, run until the second (bar). Without the gap a motor would start every second and burn out.
 const AIR = [['IAC1', 6.5, 7.4], ['IAC2', 6.1, 7.3], ['IAC3', 5.8, 7.2]];
-const MANUAL_ONLY = new Set([...LOOPS.flatMap((k) => ['RCP' + k, 'CWP' + k, 'MFP' + k, 'RCPOL' + k]), 'CDP1', 'CDP2', 'CDP3', 'TLOP', 'EHC', 'TGR', 'VACP']);
+// pumps whose middle position keeps the last command. All but the coolant pumps also start by themselves as a spare, see spare().
+const HOLDS = new Set([...LOOPS.flatMap((k) => ['RCP' + k, 'CWP' + k, 'MFP' + k]), 'CDP1', 'CDP2', 'CDP3']);
+const four = (p) => LOOPS.map((k) => p + k), SPARES = { MFP: four('MFP'), CDP: ['CDP1', 'CDP2', 'CDP3'], CWP: four('CWP') }, SPARE_NAME = { MFP: 'Main feed pump', CDP: 'Condensate pump', CWP: 'Circulating pump' };
 
 export class Plant {
   constructor() {
@@ -87,7 +89,16 @@ export class Plant {
     const C = 1 / (1 / Math.max(from.C, 1) + 1 / Math.max(to.C, 1)), mx = 0.4 * C * (from.T - to.T) / dt; if (Math.abs(q) > Math.abs(mx)) q = mx; from.Q -= q; to.Q += q; return q;
   }
   motorAuto(id, want) { // STOP / AUTO / START switch
-    const p = this.ctl[id], on = this.s.on; if (p === 0) on[id] = 0; else if (p === 2) on[id] = 1; else if (!MANUAL_ONLY.has(id)) on[id] = want ? 1 : 0; return (this.m[id].cmd = on[id] ? 1 : 0);
+    const p = this.ctl[id], on = this.s.on; if (p === 0) on[id] = 0; else if (p === 2) on[id] = 1; else if (!HOLDS.has(id)) on[id] = want ? 1 : 0; return (this.m[id].cmd = on[id] ? 1 : 0);
+  }
+
+  /** Pumps in AUTO start one at a time when fewer than `need` are working: more load, a trip, or one stopped by hand. Stopping is left to the operator. */
+  spare(kind, need, ok, dt) {
+    const { m, s, ctl: c, elec } = this, on = s.on, w = (s.spare ??= {}), ids = SPARES[kind], live = (id) => !m[id].trip && !jobOn(this, id) && elec.V[m[id].bus] > 0.7;
+    if (!ok || ids.filter((id) => on[id] && live(id)).length >= need) { w[kind] = Math.min(w[kind] ?? 0, 0); if (w[kind] < 0) w[kind] = Math.min(0, w[kind] + dt); return; }
+    w[kind] = (w[kind] ?? 0) + dt; if (w[kind] < 3) return;
+    const id = ids.filter((q) => c[q] === 1 && !on[q] && live(q)).sort((a, b) => (m[a].wear || 0) - (m[b].wear || 0))[0]; if (!id) return;
+    on[id] = m[id].cmd = 1; w[kind] = -8; this.say(`${SPARE_NAME[kind]} ${id.slice(-1)} started automatically`, 3);
   }
 
   step(dt) {
@@ -120,12 +131,21 @@ export class Plant {
     this.motorAuto('CHP1', 1); this.motorAuto('CHP2', s.si || m.CHP1.n < 0.8); for (const k of LOOPS) { this.motorAuto('RHR' + k, s.si); this.motorAuto('SIP' + k, s.si); this.motorAuto('AFP' + k, s.afw && !(F.AFW_F && k < 4)); }
     this.motorAuto('CSP1', s.cs); this.motorAuto('CSP2', s.cs);
     s.comp ??= {}; for (const [id, lo, hi] of AIR) { if (s.ia < lo) s.comp[id] = 1; else if (s.ia > hi) s.comp[id] = 0; this.motorAuto(id, s.comp[id]); }
-    m.CTF1.cmd = m.CTF2.cmd = c.CTFAN === 0 ? 0 : 1; if (turb.rpm <= 1 || m.TLOP.n > 0.9) s.eop = 0; else if (turb.oilP < 1) s.eop = 1; this.motorAuto('TLOE', s.eop);
-    for (const id of MANUAL_ONLY) this.motorAuto(id, 0);
+    m.CTF1.cmd = m.CTF2.cmd = c.CTFAN ? 1 : 0; if (turb.rpm <= 1 || m.TLOP.n > 0.9) s.eop = 0; else if (turb.oilP < 1) s.eop = 1; this.motorAuto('TLOE', s.eop);
+    for (const id of HOLDS) this.motorAuto(id, 0);
+    // turbine auxiliaries: the shaft drives its own oil pump near full speed, the motor pump covers the rest
+    const rpm = turb.rpm, was = s.on; this.motorAuto('TLOP', (c.TGR > 0 || rpm > 1) && (rpm < 1380 || (was.TLOP && rpm < 1470))); this.motorAuto('EHC', turb.oilP > 0.7); this.motorAuto('TGR', turb.oilP > 0.7 && rpm < (was.TGR ? 100 : 50));
+    this.motorAuto('VACP', !c.VACBRK && c.GLAND && J.CWT.w > (was.VACP ? 5000 : 12000));
+    for (const k of LOOPS) { // oil lift runs whenever its coolant pump is below speed, and in AUTO the pump waits for the oil
+      const r = m['RCP' + k], ol = 'RCPOL' + k; this.motorAuto(ol, r.n < 0.9 && ((was['RCP' + k] && !r.trip) || r.n > 0.002)); if (c[ol] === 1 && r.cmd && !r.trip && r.n < 0.15 && m[ol].n < 0.8) r.cmd = 0;
+    }
+    const stm = ms.reduce((a, b) => a + Math.max(0, b), 0);
+    this.spare('CWP', turb.latched || load > 0.02 ? (load < 0.35 ? 2 : load < 0.7 ? 3 : 4) : 0, N.CWI.lvl > 0.9 && !F.CW_F, dt); this.spare('CDP', stm < 40 ? 0 : stm < 1200 ? 1 : 2, N.COND.lev > 4.3, dt);
+    this.spare('MFP', stm < 40 ? 0 : stm < 900 ? 1 : stm < 1900 ? 2 : 3, N.FPS.P > 1.2 * MW && !s.fwi && !F.MFW_T, dt);
     if (F.RCP1_T) m.RCP1.cmd = 0; for (const k of LOOPS) { if (F.MFW_T) m['MFP' + k].cmd = 0; if (F.CW_F) m['CWP' + k].cmd = 0; if (F.AFW_F && k < 4) m['AFP' + k].cmd = 0; if (F.SW_F) m['SWP' + k].cmd = 0; }
     for (const j of s.mt.jobs) if (m[j.id]) { m[j.id].cmd = 0; s.on[j.id] = 0; }
     const mfOff = () => { for (const k of LOOPS) { m['MFP' + k].cmd = 0; s.on['MFP' + k] = 0; } }; if (s.fwi) mfOff();
-    if (LOOPS.some((k) => m['MFP' + k].cmd && running('MFP' + k)) && N.FPS.P < 0.8 * MW) { s.lowSuct += dt; if (s.lowSuct > 4) { mfOff(); this.say('Main feed pumps tripped: low suction pressure', 2); for (const k of LOOPS) if (c['MFP' + k] === 2) c['MFP' + k] = 1; } } else s.lowSuct = 0;
+    if (LOOPS.some((k) => m['MFP' + k].cmd && running('MFP' + k)) && N.FPS.P < 0.8 * MW) { s.lowSuct += dt; if (s.lowSuct > 4) { mfOff(); (s.spare ??= {}).MFP = -60; this.say('Main feed pumps tripped: low suction pressure', 2); for (const k of LOOPS) if (c['MFP' + k] === 2) c['MFP' + k] = 1; } } else s.lowSuct = 0;
     const ccw = clamp(J.CCR.w / 700);
     for (const id in MOTORS) {
       const mo = m[id], js = MOTORS[id][2]; let W = 0.12 * MOTORS[id][1] * 1000 * mo.n ** 3;
@@ -353,7 +373,7 @@ export class Plant {
 
   save() { return JSON.parse(JSON.stringify({ v: 2, time: this.time, ctl: this.ctl, s: this.s, faults: this.faults, alarms: this.alarms, log: this.log.slice(-60), net: this.net.save(), core: this.core.save(), elec: this.elec.save(), turb: this.turb.save() })); }
   load(o) {
-    o = JSON.parse(JSON.stringify(o)); this.time = o.time; Object.assign(this.ctl, defaultCtl(), o.ctl); this.s = o.s; this.net.N.SEA.T = o.s.sea ?? 16; this.faults = { ...this.faults, ...o.faults }; this.alarms = { ...this.alarms, ...o.alarms }; this.log = o.log || []; this.net.load(o.net); this.core.load(o.core); this.elec.load(o.elec); this.m = this.elec.motors; for (const id in MOTORS) this.m[id].kW = MOTORS[id][1]; this.turb.load(o.turb); this.pressed = {}; this.x = null;
+    o = JSON.parse(JSON.stringify(o)); this.time = o.time; Object.assign(this.ctl, defaultCtl(), o.ctl); this.ctl.CTFAN = this.ctl.CTFAN ? 1 : 0; this.s = o.s; this.net.N.SEA.T = o.s.sea ?? 16; this.faults = { ...this.faults, ...o.faults }; this.alarms = { ...this.alarms, ...o.alarms }; this.log = o.log || []; this.net.load(o.net); this.core.load(o.core); this.elec.load(o.elec); this.m = this.elec.motors; for (const id in MOTORS) this.m[id].kW = MOTORS[id][1]; this.turb.load(o.turb); this.pressed = {}; this.x = null;
   }
 }
 Plant.names = {}; for (const p in ALARMS) for (const [id, t, pri] of ALARMS[p]) Plant.names[id] = [t, pri];

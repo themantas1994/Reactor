@@ -53,7 +53,7 @@ export const STAGES = [(p, c, T, say) => {
   // turbine roll and synchronise
   c.SL_DRN = 0; c.T_LOAD = 0; c.T_SPD = 1500; c.T_ACC = 1; press(p, 'T_LATCH'); until(p, () => T['turb.rpm'] > 1492, 3600, '1500 rpm', hold(p, 14, 0.2)); c.EXC = 1; c.SYNC = 1; run(p, 60, hold(p, 14, 0.2)); say('rolled');
   c.T_SPD = 1501.6; until(p, () => Math.abs(T['gen.sync']) < 6 && Math.abs(p.turb.hz - 50) < 0.12, 1800, 'sync', hold(p, 14, 0.2)); c.GEN_BK = 2; run(p, 0.5); c.GEN_BK = 1; if (!p.turb.bk) throw new Error('breaker did not hold'); say('synchronised');
-  c.T_LOAD = 230; c.T_RATE = 30; c.CDP2 = 2; run(p, 600, hold(p, 18, 0.2)); c.MFP2 = c.MFP3 = 2; Object.assign(c, all('BK_UAT', 1)); c.DUMP_MODE = 1; say('on line');
+  c.T_LOAD = 230; c.T_RATE = 30; c.CDP2 = 2; run(p, 600, hold(p, 18, 0.2)); c.MFP2 = c.MFP3 = 2; c.MFP4 = c.CDP3 = 1; Object.assign(c, all('BK_UAT', 1)); c.DUMP_MODE = 1; say('on line');
 }, (p, c, T, say) => {
   // follow turbine with rods on auto, dilution for the slow part
   c.ROD_SEL = 7; c.ROD_MOVE = 1; c.T_RATE = p.rate || 15; c.T_LOAD = p.fullMW || 1750;
