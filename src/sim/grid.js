@@ -25,8 +25,10 @@ export function demand(g, t, x = weatherAt(g.wx, t)) {
 }
 /** Demand left for power stations after wind and solar farms. */
 export function netDemand(g, t) { const x = weatherAt(g.wx, t); return demand(g, t, x) - K * (windPower(x.wind) + solarPower(x)); }
+/** Most this unit can give: warm sea water spoils the vacuum. */
+export const capability = (g, t) => Math.round((UNIT_MAX - 5 * Math.max(0, weatherAt(g.wx, t).sea - 21)) / 10) * 10;
 /** What dispatch wants from this unit at time t, before any special event. */
-export const plan = (g, t) => clamp(Math.round((UNIT_MIN + (UNIT_MAX - UNIT_MIN) * (netDemand(g, t) / K - 5700) / 2800) / 10) * 10, UNIT_MIN, UNIT_MAX);
+export const plan = (g, t) => Math.min(capability(g, t),  clamp(Math.round((UNIT_MIN + (UNIT_MAX - UNIT_MIN) * (netDemand(g, t) / K - 5700) / 2800) / 10) * 10, UNIT_MIN, UNIT_MAX));
 export const price = (g, net) => Math.max(-10, 12 + 62 * (net / K - 4500) / 3500 + Math.max(0, net / K - 9000) * 0.09 + (g.ev?.dp ?? 0));
 
 const EVENTS = [
@@ -46,8 +48,8 @@ export function stepGrid(g, dt, inp, say) {
   if (g.ev && t > g.ev.end) { g.ev = null; g.evNext = t + (5 + 9 * rnd(g)) * 3600; g.nextLook = 0; if (on) say('DISPATCH: Grid back to normal schedule.', 3); }
   // --- schedule: looked at every 30 min, changed only when it matters, with ten minutes' notice
   if (t >= g.nextLook) {
-    g.nextLook = t + 2700; const want = g.ev ? g.ev.target : plan(g, t + 2400), now = g.next?.mw ?? g.target;
-    if (Math.abs(want - now) >= 110 || (want !== now && (want === UNIT_MAX || want === UNIT_MIN))) { g.next = { mw: want, at: t + (g.ev ? 120 : 600) }; if (on) say(`DISPATCH: Go to ${want} MW at ${RAMP} MW per minute, starting ${clock(g.next.at)}.`, 2); }
+    g.nextLook = t + 2700; const want = g.ev ? Math.min(g.ev.target, capability(g, t)) : plan(g, t + 2400), now = g.next?.mw ?? g.target;
+    if (Math.abs(want - now) >= 110 || (Math.abs(want - now) >= 40 && (want > UNIT_MAX - 60 || want === UNIT_MIN))) { g.next = { mw: want, at: t + (g.ev ? 120 : 600) }; if (on) say(`DISPATCH: Go to ${want} MW at ${RAMP} MW per minute, starting ${clock(g.next.at)}.`, 2); }
   }
   if (g.next && t >= g.next.at) { g.target = g.next.mw; g.next = null; }
   if (on && !g.on) { g.ref = Math.max(0, mw); g.start = Math.abs(g.target - mw) > BAND ? t : 0; say(Math.abs(g.target - mw) <= BAND ? `DISPATCH: Unit 1 is on schedule. Hold ${g.target} MW.` : `DISPATCH: Unit 1 is on the grid. Come up to ${g.target} MW when your procedures allow. No charges until you get there.`, Math.abs(g.target - mw) <= BAND ? 3 : 2); }

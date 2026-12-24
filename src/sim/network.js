@@ -4,6 +4,7 @@
 // energy are conserved exactly by construction.
 import { evalState, solveT, DT, S, psat, hf, rhof, RA, CVA, CPA, G, PATM } from './steam.js';
 
+const CRACK = 400; // Pa that lifts a check valve half open
 const TRACE = ['B', 'X', 'Y']; // boron kg, activity units, hydrogen (air-equivalent kg, part of A)
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
@@ -134,6 +135,7 @@ export class Network {
     if (j.check && s < 0) Rp = R * 1e10; // seated check valve: weeps about a hundred-thousandth, which also keeps the solve smooth
     let w = (2 * Math.abs(s)) / (I + Math.sqrt(I * I + 4 * Rp * Math.abs(s))); // exact root of I·w + R·w² = |s|
     j.G = 1 / (I + 2 * Rp * w); if (s < 0) w = -w;
+    else if (j.check) { const f = s / (s + CRACK); j.G = j.G * f + w * f * CRACK / (s * (s + CRACK) + 1e-9); w *= f; } // the disc lifts off its seat gradually
     if (it >= 2 && s * sp < 0) j.G = Math.abs((w - wp) / (s - sp)); // crossing zero: secant slope spans the kink
     if ((it >= 2 || j.w0 !== 0) && w !== 0 && (w > 0) !== fwd && Math.abs(liqAt(fwd ? b : a, fwd ? j.zb : j.za, fwd ? j.Db : j.Da) - j.fl) > 0.02) w = 0;
     if (j.choke) { // critical flow: sonic for gas, flashing-limited for hot liquid
@@ -182,7 +184,7 @@ export class Network {
         const u = j.w >= 0 ? j.a : j.b, w = Math.abs(j.w); if (!u.fixed && w) { u.ol += w * j.ml; u.og += w * (1 - j.ml); }
       }
       // never take more of a phase than is there
-      for (const n of this.act) { n.sl = n.ol * dt > 0.6 * n.Ml ? 0.6 * n.Ml / (n.ol * dt) : 1; const g = n.Mv + n.A; n.sg = n.og * dt > 0.6 * g ? 0.6 * g / (n.og * dt) : 1; }
+      for (const n of this.act) { const lim = n.Vg < 0.01 * n.V ? 0.95 : 0.6; n.sl = n.ol * dt > lim * n.Ml ? lim * n.Ml / (n.ol * dt) : 1; /* a full volume with water passing through refills as it empties */ const g = n.Mv + n.A; n.sg = n.og * dt > 0.6 * g ? 0.6 * g / (n.og * dt) : 1; }
       for (const j of J) {
         if (!j.w) continue; const u = j.w >= 0 ? j.a : j.b;
         if (!u.fixed && (u.sl < 1 || u.sg < 1)) { const s = Math.min(j.ml > 0.01 ? u.sl : 1, j.ml < 0.99 ? u.sg : 1); if (s < 1) { j.w *= s; j.G *= s; if (j.Gb > 0) j.Gb *= s; } }

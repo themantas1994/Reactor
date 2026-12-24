@@ -177,7 +177,8 @@ export class Elec {
     else if (!g.fault && dc && (cmd === 2 || (!sbo && (inp.dgSI || this.dead[bus] > 0.5)))) g.run = 1; // blackout diesels are started by hand
 
     const w = g.rpm / RPM;
-    const load = g.bk ? this.P[bus] / DG_W : 0;
+    g.ld = g.bk ? (g.ld || 0) + (Math.max(0, this.P[bus]) / DG_W - (g.ld || 0)) * Math.min(1, dt / 0.4) : 0; // the shaft feels the bus through its own windage and damper windings
+    const load = g.ld;
     let tm = 0;
     if (g.run && dc) {
       const fires = !inp.dgFail?.[x];

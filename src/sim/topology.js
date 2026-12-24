@@ -59,7 +59,7 @@ export function buildNetwork() {
   J('HEAD', 'UP', 'UH', { D: 0.8, dz: 0.2, za: 1, zb: 0, K: 5, L: 2, ex: 0.4 }); J('HEADSP', 'DC', 'UH', { D: 0.22, za: 1, zb: 0.1, K: 3, L: 3 });
   for (const k of LOOPS) {
     J('HLN' + k, 'UP', 'HL' + k, { D: 0.78, za: 0.8, K: 0.35, L: 3 }); J('SGI' + k, 'HL' + k, 'SGA' + k, { D: 0.78, za: 1, zb: 0, K: 0.45, L: 4, ex: 0.45 });
-    J('UBEND' + k, 'SGA' + k, 'SGB' + k, { D: 1.38, dz: 0.8, za: 1, zb: 1, K: 6, L: 18 }); J('SGO' + k, 'SGB' + k, 'XL' + k, { D: 0.85, za: 0, zb: 1, K: 0.45, L: 5, ex: 0.45 });
+    J('UBEND' + k, 'SGA' + k, 'SGB' + k, { D: 1.38, dz: 0.8, za: 1, zb: 1, K: 7.2, L: 18 }); J('SGO' + k, 'SGB' + k, 'XL' + k, { D: 0.85, za: 0, zb: 1, K: 0.45, L: 5, ex: 0.45 });
     J('RCP' + k, 'XL' + k, 'CL' + k, { D: 0.78, za: 0, zb: 0, K: 0.3, L: 7, pump: { h0: 132, hr: 100, q0: 7.87, eta: 0.84, npsh: 60 } });
     J('CLN' + k, 'CL' + k, 'DC', { D: 0.78, zb: 1, K: 0.5, L: 4 });
     J('ACI' + k, 'ACC' + k, 'CL' + k, { D: 0.25, za: 0, zb: 0.5, K: 6, L: 30, check: 1, ...V });
@@ -102,7 +102,7 @@ export function buildNetwork() {
   J('SUMP', 'CTMT', 'RWST', { D: 1.2, za: 0, dz: 0.3, zb: 1, K: 4, L: 3, check: 1 }); // spilled water runs back into the tank
   J('RHRV', 'RHS', 'PRT', { D: 0.12, zb: 0.1, L: 20, ...V }); J('CSO', 'CSD', 'CTMT', { D: 0.2, za: 1, zb: 0.95, dz: 0.3, K: 20, L: 5 });
   // main steam, turbine, condenser
-  J('GOV', 'SH', 'TC', { D: 1.4, za: 1, K: 1, L: 20, Cv: 0.45, choke: 1, ...V }); J('HP', 'TC', 'MSR', { D: 1.5, za: 1, zb: 0.5, dz: 0.4, turb: 0.15 }); J('LP', 'MSR', 'LPX', { D: 2.4, za: 1, zb: 0.8, dz: 0.6, turb: 0.85 }); J('LP2', 'LPX', 'COND', { D: 3.5, za: 1, zb: 0.8, dz: 0.6, turb: 4.4 });
+  J('GOV', 'SH', 'TC', { D: 1.4, za: 1, K: 1, L: 20, Cv: 0.3, choke: 1, ...V }); J('HP', 'TC', 'MSR', { D: 1.5, za: 1, zb: 0.5, dz: 0.4, turb: 0.15 }); J('LP', 'MSR', 'LPX', { D: 2.4, za: 1, zb: 0.8, dz: 0.6, turb: 0.85 }); J('LP2', 'LPX', 'COND', { D: 3.5, za: 1, zb: 0.8, dz: 0.6, turb: 4.4 });
   J('TCD', 'TC', 'COND', { D: 0.15, za: 0, zb: 0.5, L: 20, Cv: 0.007, choke: 1, ...V }); J('SHD', 'SH', 'COND', { D: 0.07, za: 0, zb: 0.5, L: 40, Cv: 1.4e-3, choke: 1, ...V });
   J('MSRD', 'MSR', 'COND', { D: 0.45, dz: 0.08, za: 0, zb: 0.5, L: 20, Cv: 0.05, choke: 1, ...V }); J('LPXD', 'LPX', 'COND', { D: 0.3, dz: 0.08, za: 0, zb: 0.5, L: 20, Cv: 0.05, ...V }); J('DUMP', 'SH', 'COND', { D: 0.9, za: 1, zb: 0.6, L: 20, Cv: 0.115, choke: 1, ...V });
   J('GLS', 'SH', 'COND', { D: 0.07, za: 1, zb: 0.6, L: 30, Cv: 2.4e-4, choke: 1, ...V }); J('VBRK', 'ATM', 'COND', { D: 0.6, zb: 1, L: 5, choke: 1, x: 1 }); J('INLK', 'ATM', 'COND', { D: 0.15, zb: 1, L: 1, Cv: 0.014, choke: 1 });

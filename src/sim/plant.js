@@ -5,7 +5,7 @@ import { Core } from './core.js';
 import { Elec } from './elec.js';
 import { Turbine, RPM } from './turbine.js';
 import { FAULTS } from './faults.js';
-import { newGrid, stepGrid, RAMP, clock } from './grid.js';
+import { newGrid, stepGrid, capability, RAMP, clock } from './grid.js';
 import { ACTIONS } from './actions.js';
 import { newUpkeep, stepUpkeep, jobOn, wearOf, PARTS } from './maintenance.js';
 import { CONTROLS, ALARMS, defaultCtl } from './catalog.js';
@@ -157,7 +157,7 @@ export class Plant {
       s['qsg' + k] = qt;
     }
     // condenser: steam side against circulating water, blanketed by air
-    const cd = N.COND, wcw = Math.max(0, J.CWT.w * J.CWT.ml), fair = 1 / (1 + 4 * Math.max(0, cd.P - cd.pv) / cd.P), Cc = Math.max(wcw, 30) * 4186, UAc = 4.2e8 * foul('COND', 0.65) * (jobOn(this, 'COND') ? 0.5 : 1) * N.CWI.lvl * fair;
+    const cd = N.COND, wcw = Math.max(0, J.CWT.w * J.CWT.ml), fair = 1 / (1 + 4 * Math.max(0, cd.P - cd.pv) / cd.P), Cc = Math.max(wcw, 30) * 4186, UAc = 1.1e9 * foul('COND', 0.65) * (jobOn(this, 'COND') ? 0.5 : 1) * N.CWI.lvl * fair;
     this.qCond = this.heat(cd, N.CWO, Cc * (1 - Math.exp(-UAc / Cc)) * (cd.T - N.CWI.T), dt);
     // component cooling chain
     const hx = (h, cn, wh, wc, UA) => { const a = Math.max(wh, 0) * 4200, b = Math.max(wc, 0) * 4200, mn = Math.min(a, b); return mn < 1 ? 0 : mn * (1 - Math.exp(-UA / mn)) * 0.85 * (h.T - cn.T); };
@@ -180,13 +180,13 @@ export class Plant {
     J.INLK.x = F.VAC_L ? 1 : c.GLAND ? 0.012 : 0.6; J.GLS.x = c.GLAND ? 1 : 0;
 
     // ===== the grid outside, and its dispatcher
-    let gd = s.grid; if (!gd?.wx) { const old = gd; gd = s.grid = newGrid(); if (old) Object.assign(gd, { cash: old.cash, sold: old.sold, tOn: old.tOn, tOk: old.tOk, target: old.target, ref: old.ref, on: old.on, start: old.start }); } stepGrid(gd, dt, { t: this.time, mw: turb.mw, bk: turb.bk, connected: F.LOOP || F.GRID_R ? 0 : 1, house: (elec.totalLoad || 0) / MW }, (msg, pri) => this.say(msg, pri));
+    let gd = s.grid; if (!gd?.wx) { const old = gd; gd = s.grid = newGrid(); gd.target = capability(gd, this.time); if (old) Object.assign(gd, { cash: old.cash, sold: old.sold, tOn: old.tOn, tOk: old.tOk, target: old.target, ref: old.ref, on: old.on, start: old.start }); } stepGrid(gd, dt, { t: this.time, mw: turb.mw, bk: turb.bk, connected: F.LOOP || F.GRID_R ? 0 : 1, house: (elec.totalLoad || 0) / MW }, (msg, pri) => this.say(msg, pri));
     N.SEA.T += (gd.now.sea - N.SEA.T) * Math.min(1, dt / 7200); s.sea = N.SEA.T; // the intake follows the season
     if (c.T_DISP === 1 && gd.on) { c.T_LOAD = gd.next && this.time > gd.next.at - 1 ? gd.next.mw : gd.target; c.T_RATE = RAMP; }
 
     // ===== turbine
     const r = clamp(turb.rpm / RPM, 0, 1.15), ur = Math.max(0, 2 * r - r * r), hpj = J.HP, lpj = J.LP, lp2 = J.LP2;
-    hpj.wex = expansionWork(N.TC.P, N.TC.T, 1 - hpj.ml, N.MSR.P, 0.91 * foul('BLADE', 0.12)) * ur; lpj.wex = expansionWork(N.MSR.P, N.MSR.T, 1 - lpj.ml, N.LPX.P, 0.92 * foul('BLADE', 0.12)) * ur; lp2.wex = expansionWork(N.LPX.P, N.LPX.T, 1 - lp2.ml, cd.P, 0.92 * foul('BLADE', 0.12)) * ur; const pSh = Math.max(0, hpj.w) * hpj.wex + Math.max(0, lpj.w) * lpj.wex + Math.max(0, lp2.w) * lp2.wex + pExt;
+    hpj.wex = expansionWork(N.TC.P, N.TC.T, 1 - hpj.ml, N.MSR.P, 0.91 * foul('BLADE', 0.12)) * ur; lpj.wex = expansionWork(N.MSR.P, N.MSR.T, 1 - lpj.ml, N.LPX.P, 0.92 * foul('BLADE', 0.12)) * ur; lp2.wex = expansionWork(N.LPX.P, N.LPX.T, 1 - lp2.ml, cd.P, 0.935 * foul('BLADE', 0.12)) * ur; const pSh = Math.max(0, hpj.w) * hpj.wex + Math.max(0, lpj.w) * lpj.wex + Math.max(0, lp2.w) * lp2.wex + pExt;
     turb.step(dt, { pShaft: pSh, Psteam: N.TC.P, Tsteam: N.TC.T, Pexh: cd.P, wet: hpj.w > 1 ? hpj.ml : 0, oilAC: m.TLOP.n, oilDC: m.TLOE.n, ehc: m.EHC.n, tgear: m.TGR.n, coolT: N.CCD.T, latch: pr.T_LATCH ? 1 : 0, trip: pr.T_TRIP || s.ttReq || F.TT ? 1 : 0,
       spdTarget: c.T_SPD, acc: c.T_ACC, loadTarget: c.T_LOAD, loadRate: c.T_RATE, exc: c.EXC, gvolt: c.GEN_V, sync: c.SYNC, bkClose: c.GEN_BK === 2 ? 1 : 0, bkTrip: c.GEN_BK === 0 ? 1 : 0, gridUp: F.LOOP || F.GRID_R ? 0 : 1, gridHz: gd.hz, gvLimit: 0.06, wMin: 0.0015, islandLoad: elec.totalLoad || 7e7 });
     J.GOV.x = turb.gv * turb.sv; s.energy += turb.mw * dt / 3600;

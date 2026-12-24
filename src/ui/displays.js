@@ -17,7 +17,7 @@ const ctl = (S, k) => num(S?.ctl?.[k]);
 const first = (...v) => v.find((x) => Number.isFinite(x)) ?? NaN;
 const nz = (x, d = 0) => (Number.isFinite(x) ? x : d);
 const clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
-export const fmt = (v, dec = 0) => (Number.isFinite(v) ? (Math.abs(v) >= 1e5 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(1) : v.toFixed(dec)) : '---');
+export const fmt = (v, dec = 0) => (Number.isFinite(v) ? (Math.abs(v) >= 1e5 ? v.toExponential(1) : v.toFixed(dec).replace(/^-(?=[0.]+$)/, '')) : '---');
 export const hms = (s) => {
   if (!Number.isFinite(s)) return '--:--:--';
   s = Math.max(0, Math.floor(s));
@@ -247,7 +247,7 @@ function legend(ctx, x, y) {
 }
 
 // ---------- history ----------
-const HIST_KEYS = ['tavg', 'pzr.p', 'pzr.lvl', 'subcool', 'nis.pr', 'pwr.th', 'boron', 'reactivity', 'sg1.lvl', 'sg2.lvl', 'SH.p', 'cond.p', 'turb.rpm', 'gen.mw', 'turb.vib', 'fw.t', 'nis.sr', 'nis.ir', 'th1'];
+const HIST_KEYS = ['tavg', 'pzr.p', 'pzr.lvl', 'subcool', 'nis.pr', 'pwr.th', 'boron', 'reactivity', 'sg1.lvl', 'sg2.lvl', 'sg3.lvl', 'sg4.lvl', 'SH.p', 'cond.p', 'turb.rpm', 'gen.mw', 'turb.vib', 'fw.t', 'nis.sr', 'nis.ir', 'th1'];
 const hist = { t: [], d: Object.fromEntries(HIST_KEYS.map((k) => [k, []])) };
 const HIST_DT = 5, HIST_N = 360;
 const oneOverM = { c0: NaN, pts: [], x: NaN, since: 0 };
@@ -301,128 +301,117 @@ function gridBox(ctx, x, y, w, h, nx = 6, ny = 4) {
 }
 
 // ---------- PRIMARY mimic ----------
-const loopQ = (k) => (S) => tag(S, `loop${k}.flow`);
-const coreQ = (S) => nz(tag(S, 'loop1.flow')) + nz(tag(S, 'loop2.flow'));
-const accQ = (k) => (S) => first(tag(S, `acc${k}.flow`), ctl(S, 'ACC_ISO') !== 0 && tag(S, `ACC${k}.p`) > tag(S, 'pzr.p') + 0.05 && tag(S, `ACC${k}.lvl`) > 1 ? 80 : 0);
+const LOOPS = [1, 2, 3, 4];
 const open = (S, id) => state(S, id) === 1;
-const porvQ = (k) => (S) => (open(S, 'PORV' + k) && open(S, 'PBLK' + k) ? 30 : 0);
-const sprayQ = (S) => (nz(tag(S, 'PZR_SPR.out')) / 100) * (nz(tag(S, 'loop1.flow') + tag(S, 'loop2.flow')) > 100 ? 30 : 0);
-const csQ = (S) => (open(S, 'CSP1') || open(S, 'CSP2') ? 80 : 0);
-const running = (S, a, b) => open(S, a) || open(S, b);
-const rhrFrom = (k) => (S) => (ctl(S, 'RHR_SRC') === k ? tag(S, 'rhr.flow') : 0);
+const jq = (...names) => jsum(...names.map((n) => J(n)));
+const porvQ = (k) => J('PORV' + k, (S) => (open(S, 'PORV' + k) && open(S, 'PBLK' + k) ? 40 : 0));
+const csQ = jq('CSP1', 'CSP2');
+const siQ = jq(...LOOPS.map((k) => 'SIP' + k));
+const rhrQ = jq(...LOOPS.map((k) => 'RHR' + k));
+// loops 1 and 3 on the left of the vessel, 2 and 4 mirrored on the right
+const LOOP = LOOPS.map((k) => {
+  const right = k % 2 === 0, low = k > 2;
+  return { k, X: (x) => (right ? 1400 - x : x), top: low ? 430 : 90, sgh: low ? 220 : 250, yH: low ? 610 : 300, yV: low ? 390 : 300, yX: low ? 678 : 385, yC: low ? 435 : 345, xC: low ? 510 : 420, riser: low ? 545 : 440, rows: low ? 440 : 90 };
+});
+const PUMP_Y = { CSP: [110, 160], SIP: [250, 300, 350, 400], RHR: [480, 530, 580, 630], CHP: [700, 750] };
 
-const loopPipes = (k, X) => {
-  const o = { d: 24, z: 4, nom: 4500 }, q = (j) => ({ ...o, q: J(j + k, loopQ(k)) });
+const loopPipes = ({ k, X, top, yH, yV, yX, yC, xC, riser }) => {
+  const o = { d: 16, z: 4, nom: 5850 }, q = (j) => ({ ...o, q: J(j + k, `loop${k}.flow`) });
+  const hl = yV === yH ? [[X(622), yH], [X(150), yH]] : [[X(622), yV], [X(470), yV], [X(470), yH], [X(150), yH]];
   return [
-    P('HL' + k, [[X(572), 390], [X(360), 390], [X(360), 545], [X(276), 545]], q('HLN')),
-    P('SGA' + k, [[X(276), 545], [X(230), 545], [X(230), 260], [X(190), 260]], { ...q('SGI'), d: 18 }),
-    P('SGB' + k, [[X(190), 260], [X(150), 260], [X(150), 562]], { ...q('UBEND'), d: 18 }),
-    P('XL' + k, [[X(150), 562], [X(150), 650], [X(400), 650]], q('SGO')),
-    P('CL' + k, [[X(440), 650], [X(470), 650], [X(470), 470], [X(532), 470]], q('CLN')),
+    P('HL' + k, hl, q('HLN')),
+    P('SGA' + k, [[X(150), yH], [X(150), top + 60], [X(120), top + 60]], { ...q('SGI'), d: 12 }),
+    P('SGB' + k, [[X(120), top + 60], [X(90), top + 60], [X(90), yH]], { ...q('UBEND'), d: 12 }),
+    P('XL' + k, [[X(90), yH], [X(90), yX], [X(285), yX]], q('SGO')),
+    P('CL' + k, [[X(315), yX], [X(xC), yX], [X(xC), yC], [X(596), yC]], q('CLN')),
+    // one injection riser per cold leg: safety injection, residual heat removal, accumulator (and charging on loop 1)
+    P('SID', [[X(riser), 818], [X(riser), yC]], { d: 8, z: 2, q: jq('SII' + k, 'RHI' + k, 'ACI' + k, ...(k === 1 ? ['CHG'] : [])), nom: 150 }),
+    P('RHD', [[X(riser), 834], [X(riser), 818]], { d: 8, z: 1, q: J('RHI' + k), nom: 150 }),
+    P('ACC' + k, k > 2 ? [[X(250), 760], [X(riser), 760]] : [[X(100), 714], [X(100), 707], [X(riser), 707]], { d: 8, z: 3, q: J('ACI' + k), nom: 300 }),
   ];
 };
-const id_ = (x) => x, mir = (x) => 1280 - x;
 const PRI_PIPES = [
-  ...loopPipes(2, id_), ...loopPipes(1, mir),
-  P('PZR', [[890, 390], [890, 340]], { d: 14, z: 5, q: J('SURGE', 'surge.flow'), nom: 30 }),
-  P('CL1', [[810, 470], [810, 185], [846, 185]], { d: 8, z: 3, q: J('SPRAY', sprayQ), nom: 30 }),
-  P('PZR', [[910, 148], [910, 95], [670, 95], [670, 145]], { d: 8, z: 2, q: J('PORV1', porvQ(1)), nom: 30 }),
-  P('PZR', [[910, 128], [670, 128]], { d: 8, z: 2, q: J('PORV2', porvQ(2)), nom: 30 }),
-  P('UH', [[640, 296], [640, 204]], { d: 6, z: 2, q: J('RVV', (S) => (open(S, 'RV_VENT') ? 5 : 0)), nom: 5 }),
-  // accumulators and injection header
-  P('ACC2', [[580, 815], [580, 840], [500, 840], [500, 600], [458, 600]], { d: 12, z: 2, q: J('ACI2', accQ(2)), nom: 80 }),
-  P('ACC1', [[700, 815], [700, 840], [780, 840], [780, 600], [822, 600]], { d: 12, z: 2, q: J('ACI1', accQ(1)), nom: 80 }),
-  P('SID', [[1390, 860], [500, 860], [500, 840]], { d: 12, z: 2, q: (S) => nz(tag(S, 'si.flow')) + nz(tag(S, 'rhr.flow')), nom: 200 }),
-  P('SID', [[780, 860], [780, 840]], { d: 12, z: 2 }),
-  P('SID', [[1520, 330], [1330, 330], [1330, 860]], { d: 12, z: 2, q: (S) => tag(S, 'si.flow'), nom: 100 }),
-  P('SID', [[1520, 400], [1500, 400], [1500, 330]], { d: 12, z: 2, q: (S) => (open(S, 'SIP2') ? tag(S, 'si.flow') / 2 : 0), nom: 100 }),
-  P('RHD', [[1520, 520], [1390, 520], [1390, 860]], { d: 12, z: 2, q: (S) => tag(S, 'rhr.flow'), nom: 250 }),
-  P('RHD', [[1520, 590], [1500, 590], [1500, 520]], { d: 12, z: 2, q: (S) => (open(S, 'RHR2') ? tag(S, 'rhr.flow') / 2 : 0), nom: 250 }),
-  // suctions
-  P('RWST', [[1760, 400], [1720, 400], [1720, 150], [1612, 150]], { d: 12, z: 2, q: csQ, nom: 80 }),
-  P('RWST', [[1720, 220], [1612, 220]], { d: 12, z: 2, q: (S) => (open(S, 'CSP2') ? 40 : 0), nom: 80 }),
-  P('RWST', [[1720, 330], [1612, 330]], { d: 12, z: 2, q: (S) => (open(S, 'SIP1') ? tag(S, 'si.flow') / 2 : 0), nom: 80 }),
-  P('RWST', [[1720, 400], [1612, 400]], { d: 12, z: 2, q: (S) => (open(S, 'SIP2') ? tag(S, 'si.flow') / 2 : 0), nom: 80 }),
-  P('RWST', [[1720, 400], [1720, 470], [1680, 470], [1680, 520]], { d: 12, z: 2, q: J('RHSW', rhrFrom(0)), nom: 250 }),
-  P('RHS', [[920, 545], [920, 745], [1680, 745], [1680, 590]], { d: 12, z: 3, q: J('RHSH', rhrFrom(1)), nom: 250 }),
-  P('CTMT', [[1210, 915], [1680, 915], [1680, 745]], { d: 12, z: 1, q: J('RHSS', rhrFrom(2)), nom: 250 }),
-  P('RHS', [[1680, 520], [1612, 520]], { d: 12, z: 3, q: (S) => (open(S, 'RHR1') ? tag(S, 'rhr.flow') / 2 : 0), nom: 250 }),
-  P('RHS', [[1680, 590], [1612, 590]], { d: 12, z: 3, q: (S) => (open(S, 'RHR2') ? tag(S, 'rhr.flow') / 2 : 0), nom: 250 }),
-  P('RHS', [[1680, 590], [1680, 520]], { d: 12, z: 3 }),
-  // spray
-  P('CSD', [[1520, 150], [1250, 150], [1250, 66], [330, 66]], { d: 9, z: 2, q: csQ, nom: 80 }),
-  P('CSD', [[1520, 220], [1490, 220], [1490, 150]], { d: 9, z: 2, q: (S) => (open(S, 'CSP2') ? 40 : 0), nom: 80 }),
-  P(null, [[1612, 150], [1520, 150]], { d: 9, z: 2, q: csQ, nom: 80, key: 'cs1', wet: (S) => fluid(S, 'CSD').lvl > 0.5 }),
-  // CVCS
-  P('LDL', [[1030, 650], [1030, 892], [1790, 892]], { d: 10, z: 0, q: J('LTDN', 'ltdn.flow'), nom: 8 }),
-  P('VCT', [[1800, 962], [1800, 1012], [1612, 1012]], { d: 12, z: 2, q: (S) => (open(S, 'CHP2') ? tag(S, 'chg.flow') / (open(S, 'CHP1') ? 2 : 1) : 0), nom: 8 }),
-  P('CHS', [[1690, 1012], [1690, 962], [1612, 962]], { d: 12, z: 2, q: (S) => (open(S, 'CHP1') ? tag(S, 'chg.flow') : 0), nom: 8 }),
-  P('CHS', [[1720, 470], [1720, 1012]], { d: 8, z: 1 }),
-  P('CHD', [[1520, 962], [1450, 962], [1450, 780], [840, 780], [840, 620], [822, 620]], { d: 10, z: 1, q: J('CHG', 'chg.flow'), nom: 8 }),
-  P('CHD', [[1520, 1012], [1500, 1012], [1500, 962]], { d: 10, z: 1, q: (S) => (open(S, 'CHP2') ? tag(S, 'chg.flow') / 2 : 0), nom: 8 }),
-  P('BAT', [[1862, 790], [1862, 806], [1800, 806], [1800, 832]], { d: 10, z: 2, q: J('MUB', 'mu.flow'), nom: 8 }),
+  ...LOOP.flatMap(loopPipes),
+  // pressurizer
+  P('PZR', [[540, 300], [540, 226]], { d: 12, z: 5, q: J('SURGE', 'surge.flow'), nom: 60 }),
+  P('CL1', [[480, 345], [480, 90], [508, 90]], { d: 8, z: 3, q: J('SPRAY'), nom: 30 }),
+  P('PZR', [[572, 90], [784, 90]], { d: 8, z: 2, q: porvQ(1), nom: 100 }),
+  P('PZR', [[572, 122], [784, 122]], { d: 8, z: 2, q: porvQ(2), nom: 100 }),
+  P('UH', [[800, 250], [800, 136]], { d: 6, z: 2, q: J('RVV'), nom: 5 }),
+  // safety injection, residual heat removal and charging headers
+  P('SID', [[1385, 250], [1385, 818], [440, 818]], { d: 8, z: 2, q: siQ, nom: 150 }),
+  P('RHD', [[1405, 480], [1405, 834], [440, 834]], { d: 8, z: 1, q: rhrQ, nom: 400 }),
+  P('CHD', [[1482, 700], [1425, 700], [1425, 848], [440, 848], [440, 818]], { d: 8, z: 0, q: J('CHG', 'chg.flow'), nom: 20 }),
+  ...PUMP_Y.SIP.map((y, i) => P('SID', [[1482, y], [1385, y]], { d: 8, z: 2, q: J('SIP' + (i + 1)), nom: 45 })),
+  ...PUMP_Y.RHR.map((y, i) => P('RHD', [[1482, y], [1405, y]], { d: 8, z: 1, q: J('RHR' + (i + 1)), nom: 140 })),
+  P('CHD', [[1482, 750], [1425, 750]], { d: 8, z: 0, q: J('CHP2'), nom: 20 }),
+  // water storage tank inside the containment and the pump suctions
+  P('CTMT', [[1000, 870], [1000, 886]], { d: 14, z: 1, q: J('SUMP'), nom: 100 }),
+  P('RWST', [[1068, 910], [1585, 910], [1585, 110], [1518, 110]], { d: 10, z: 2, q: jsum(csQ, siQ), nom: 200 }),
+  ...[...PUMP_Y.CSP.slice(1).map((y) => [y, 'CSP2', 120]), ...PUMP_Y.SIP.map((y, i) => [y, 'SIP' + (i + 1), 45])]
+    .map(([y, id, nom]) => P('RWST', [[1585, y], [1518, y]], { d: 8, z: 2, q: J(id), nom })),
+  P('RHS', [[1560, 910], [1560, 788]], { d: 10, z: 3, q: J('RHSW'), nom: 400 }),
+  P('RHS', [[575, 300], [575, 788], [1560, 788]], { d: 10, z: 3, q: J('RHSH'), nom: 400 }),
+  P('RHS', [[1560, 788], [1560, 480], [1518, 480]], { d: 10, z: 3, q: jq('RHSW', 'RHSH'), nom: 400 }),
+  ...PUMP_Y.RHR.slice(1).map((y, i) => P('RHS', [[1560, y], [1518, y]], { d: 8, z: 3, q: J('RHR' + (i + 2)), nom: 140 })),
+  // containment spray
+  P('CSD', [[1482, 110], [1440, 110], [1440, 60], [250, 60]], { d: 8, z: 2, q: csQ, nom: 120 }),
+  P('CSD', [[1482, 160], [1440, 160], [1440, 110]], { d: 8, z: 2, q: J('CSP2'), nom: 120 }),
+  // chemical and volume control
+  P('LDL', [[90, 385], [45, 385], [45, 862], [1830, 862], [1830, 798]], { d: 8, z: 0, q: J('LTDN', 'ltdn.flow'), nom: 25 }),
+  P('CHS', [[1782, 750], [1518, 750]], { d: 10, z: 2, q: jq('CHP1', 'CHP2'), nom: 20 }),
+  P('CHS', [[1640, 750], [1640, 700], [1518, 700]], { d: 10, z: 2, q: J('CHP1'), nom: 20 }),
+  P('BAT', [[1845, 646], [1845, 694]], { d: 10, z: 2, q: J('MUB', 'mu.flow'), nom: 15 }),
 ];
-// lines from pumps to their discharge headers
-for (const [n, y, id, tg] of [['SID', 330, 'SIP1', 'si.flow'], ['SID', 400, 'SIP2', 'si.flow'], ['RHD', 520, 'RHR1', 'rhr.flow'], ['RHD', 590, 'RHR2', 'rhr.flow'], ['CSD', 220, 'CSP2', null], ['CHD', 962, 'CHP1', 'chg.flow'], ['CHD', 1012, 'CHP2', 'chg.flow']]) {
-  PRI_PIPES.push(P(n, [[1612, y], [n === 'CHD' && y === 1012 ? 1500 : n === 'CSD' ? 1490 : 1520, y]], { d: n === 'CSD' ? 9 : n === 'CHD' ? 10 : 12, z: n === 'CSD' ? 2 : n === 'CHD' ? 1 : 2, q: J(id, (S) => (open(S, id) ? (tg ? tag(S, tg) / 2 : 40) : 0)), nom: n === 'CHD' ? 8 : 100 }));
-}
-
-const sgVessels = (k, X) => ({ n: 'SG' + k, x: Math.min(X(105), X(275)), y: 130, w: 170, h: 430, rt: 70, rb: 28 });
-const SG_V1 = sgVessels(2, id_), SG_V2 = sgVessels(1, mir);
 const PRI_VESSELS = [
-  SG_V1, SG_V2,
-  { n: 'UH', x: 530, y: 292, w: 220, h: 64, rt: 80, rb: 0 },
-  { n: 'DC', x: 530, y: 356, w: 220, h: 334, rt: 0, rb: 90 },
-  { n: 'UP', x: 568, y: 362, w: 144, h: 66, rt: 4, rb: 0, wall: 2 },
-  { n: 'C3', x: 568, y: 430, w: 144, h: 60, rt: 0, rb: 0, wall: 2 },
-  { n: 'C2', x: 568, y: 492, w: 144, h: 60, rt: 0, rb: 0, wall: 2 },
-  { n: 'C1', x: 568, y: 554, w: 144, h: 60, rt: 0, rb: 0, wall: 2 },
-  { n: 'PZR', x: 846, y: 148, w: 90, h: 192, rt: 34, rb: 34 },
-  { n: 'PRT', x: 574, y: 144, w: 132, h: 60, rt: 28, rb: 28 },
-  { n: 'ACC2', x: 540, y: 702, w: 80, h: 113, rt: 30, rb: 30 },
-  { n: 'ACC1', x: 660, y: 702, w: 80, h: 113, rt: 30, rb: 30 },
-  { n: 'RWST', x: 1760, y: 92, w: 140, h: 330, rt: 36, rb: 4 },
-  { n: 'VCT', x: 1748, y: 832, w: 104, h: 130, rt: 26, rb: 26 },
-  { n: 'BAT', x: 1826, y: 668, w: 74, h: 122, rt: 16, rb: 16 },
+  ...LOOP.map(({ k, X, top, sgh }) => ({ n: 'SG' + k, x: Math.min(X(60), X(180)), y: top, w: 120, h: sgh, rt: 50, rb: 24 })),
+  { n: 'UH', x: 590, y: 236, w: 220, h: 48, rt: 70, rb: 0 },
+  { n: 'DC', x: 590, y: 284, w: 220, h: 416, rt: 0, rb: 80 },
+  { n: 'UP', x: 620, y: 290, w: 160, h: 122, rt: 4, rb: 0, wall: 2 },
+  { n: 'C3', x: 620, y: 420, w: 160, h: 68, rt: 0, rb: 0, wall: 2 },
+  { n: 'C2', x: 620, y: 492, w: 160, h: 68, rt: 0, rb: 0, wall: 2 },
+  { n: 'C1', x: 620, y: 564, w: 160, h: 68, rt: 0, rb: 0, wall: 2 },
+  { n: 'PZR', x: 505, y: 70, w: 70, h: 160, rt: 30, rb: 30 },
+  { n: 'PRT', x: 784, y: 72, w: 130, h: 66, rt: 30, rb: 30 },
+  ...LOOPS.map((k) => ({ n: 'ACC' + k, x: [60, 1260, 170, 1150][k - 1], y: 714, w: 80, h: 68, rt: 18, rb: 14 })),
+  { n: 'RWST', x: 330, y: 884, w: 740, h: 52, rt: 6, rb: 14 },
+  { n: 'VCT', x: 1780, y: 692, w: 100, h: 108, rt: 24, rb: 24 },
+  { n: 'BAT', x: 1800, y: 540, w: 90, h: 108, rt: 16, rb: 16 },
 ];
 
 function priStatic(ctx) {
   // containment building
   ctx.strokeStyle = '#4d5866'; ctx.lineWidth = 7; ctx.beginPath();
-  ctx.moveTo(40, 932); ctx.lineTo(40, 130); ctx.quadraticCurveTo(45, 50, 250, 50); ctx.lineTo(1070, 50);
-  ctx.quadraticCurveTo(1275, 50, 1280, 130); ctx.lineTo(1280, 932); ctx.closePath(); ctx.stroke();
+  ctx.moveTo(30, 942); ctx.lineTo(30, 130); ctx.quadraticCurveTo(35, 50, 260, 48); ctx.lineTo(1130, 48);
+  ctx.quadraticCurveTo(1355, 50, 1360, 130); ctx.lineTo(1360, 942); ctx.closePath(); ctx.stroke();
 }
 function priLabels(ctx) {
-  text(ctx, 'CONTAINMENT', 58, 74, 18, C.dim);
-  text(ctx, 'SG 2', 190, 172, 22, '#fff', 'center');
-  text(ctx, 'SG 1', 1090, 172, 22, '#fff', 'center');
-  text(ctx, 'REACTOR', 640, 339, 17, '#fff', 'center');
-  text(ctx, 'PZR', 891, 172, 18, '#fff', 'center');
-  text(ctx, 'RELIEF TANK', 560, 172, 15, C.text, 'right');
-  text(ctx, 'PORV 1', 752, 80, 14, C.dim, 'center'); text(ctx, 'PORV 2', 752, 144, 14, C.dim, 'center');
-  text(ctx, 'BLOCK', 854, 80, 14, C.dim, 'center');
-  text(ctx, 'HEAD VENT', 627, 252, 14, C.dim, 'right');
-  text(ctx, 'SPRAY', 800, 272, 14, C.dim, 'right');
-  text(ctx, 'SURGE', 878, 364, 14, C.dim, 'right');
-  text(ctx, 'RCP 2', 388, 620, 15, C.text, 'center'); text(ctx, 'RCP 1', 892, 620, 15, C.text, 'center');
-  text(ctx, 'ACC 2', 580, 690, 15, C.text, 'center'); text(ctx, 'ACC 1', 700, 690, 15, C.text, 'center');
-  text(ctx, 'HL 2', 430, 368, 14, C.dim, 'center'); text(ctx, 'HL 1', 780, 368, 14, C.dim, 'center');
-  text(ctx, 'LETDOWN', 1044, 878, 14, C.dim); text(ctx, 'INJECTION TO COLD LEGS', 1100, 846, 14, C.dim);
-  text(ctx, 'CHARGING', 920, 766, 14, C.dim); text(ctx, 'RHR SUCTION', 931, 731, 14, C.dim);
-  text(ctx, 'SUMP RECIRC', 1300, 930, 14, C.dim);
-  text(ctx, 'CTMT SPRAY', 1300, 134, 15, C.dim);
-  text(ctx, 'RWST', 1830, 122, 20, '#fff', 'center');
-  text(ctx, 'SPRAY PUMPS', 1612, 186, 14, C.dim, 'center');
-  text(ctx, 'SI PUMPS', 1612, 365, 14, C.dim, 'center');
-  text(ctx, 'RHR PUMPS', 1612, 555, 14, C.dim, 'center');
-  text(ctx, 'CHARGING PUMPS', 1600, 1048, 14, C.dim, 'center');
-  text(ctx, 'RHR HX', 1438, 495, 14, C.dim, 'center');
-  text(ctx, 'VCT', 1800, 854, 18, '#fff', 'center');
-  text(ctx, 'BORIC ACID', 1863, 652, 14, C.text, 'center');
-  text(ctx, 'LTDN HX', 1400, 866, 14, C.dim, 'center'); text(ctx, 'ORIFICE', 1548, 872, 14, C.dim, 'center'); text(ctx, 'ISOL', 1616, 872, 14, C.dim, 'center');
-  for (const x of [190, 1090]) { text(ctx, 'STEAM ▲', x, 112, 14, C.dim, 'center'); }
+  text(ctx, 'CONTAINMENT', 48, 66, 15, C.dim);
+  for (const { k, X, top, yX } of LOOP) {
+    text(ctx, `SG ${k}`, X(120), top + 28, 20, '#fff', 'center');
+    text(ctx, `RCP ${k}`, X(355), yX + 16, 15, C.text, 'center');
+  }
+  text(ctx, 'REACTOR', 700, 264, 17, '#fff', 'center');
+  text(ctx, 'PZR', 540, 92, 17, '#fff', 'center');
+  text(ctx, 'RELIEF TANK', 849, 86, 14, C.text, 'center');
+  text(ctx, 'BLOCK', 622, 74, 14, C.dim, 'center'); text(ctx, 'PORV 1', 694, 74, 14, C.dim, 'center');
+  text(ctx, 'PORV 2', 694, 138, 14, C.dim, 'center');
+  text(ctx, 'SPRAY', 470, 140, 14, C.dim, 'right');
+  for (const k of LOOPS) text(ctx, `ACC ${k}`, [100, 1300, 210, 1190][k - 1], 723, 14, '#fff', 'center');
+  text(ctx, 'LETDOWN', 60, 876, 14, C.dim); text(ctx, 'RHR SUCTION', 1010, 775, 14, C.dim);
+  text(ctx, 'SUMP RECIRC', 1014, 877, 14, C.dim);
+  text(ctx, 'CTMT SPRAY', 1150, 76, 14, C.dim);
+  text(ctx, 'WATER TANK', 350, 910, 18, '#fff');
+  text(ctx, 'SPRAY PUMPS', 1500, 83, 14, C.dim, 'center');
+  text(ctx, 'SI PUMPS', 1500, 222, 14, C.dim, 'center');
+  text(ctx, 'RHR PUMPS', 1500, 450, 14, C.dim, 'center');
+  text(ctx, 'CHARGING', 1510, 672, 14, C.dim, 'center');
+  text(ctx, 'RHR HX', 1442, 662, 14, C.dim, 'center');
+  text(ctx, 'LTDN HX', 1470, 884, 14, C.dim, 'center'); text(ctx, 'ORIFICE', 1190, 884, 14, C.dim, 'center'); text(ctx, 'ISOL', 1272, 884, 14, C.dim, 'center');
+  text(ctx, 'VCT', 1830, 712, 18, '#fff', 'center');
+  text(ctx, 'BORIC ACID', 1845, 526, 14, C.text, 'center');
   // banner
-  rect(ctx, 14, 948, 1262, 122, C.panel, C.edge, 2);
+  rect(ctx, 14, 948, 1892, 122, C.panel, C.edge, 2);
 }
 const PRI_BANNER = [
   ['REACTOR POWER', 'nis.pr', 1, '%'], ['THERMAL', 'pwr.th', 0, 'MW'], ['T AVERAGE', 'tavg', 1, '°C'], ['SUBCOOLING', 'subcool', 1, '°C'], ['RCS PRESSURE', 'pzr.p', 2, 'MPa'], ['BORON', 'boron', 0, 'ppm'], ['HEATUP RATE', 'heatrate', 0, '°C/h'],
@@ -431,344 +420,353 @@ function drawPrimary(ctx, S, t) {
   rect(ctx, 0, 0, 1920, 1080, C.bg);
   priStatic(ctx);
   titleBar(ctx, S, 1920, 'REACTOR COOLANT · CVCS · SAFEGUARDS');
-  // containment sump
-  const sump = first(tag(S, 'CTMT.lvl'), tag(S, 'ctmt.sump') * 20);
-  const sh = clamp(nz(sump) * 0.9, 0, 22);
-  rect(ctx, 46, 906, 1228, 22, '#10161d');
-  if (sh > 0) rect(ctx, 46, 928 - Math.max(2, sh), 1228, Math.max(2, sh), tempColor(tag(S, 'CTMT.t')));
+  // water on the containment floor, on its way back to the tank
+  const sump = first(tag(S, 'CTMT.lvl'), tag(S, 'ctmt.sump') / 0.58);
+  const sh = clamp(nz(sump) * 3, 0, 12);
+  rect(ctx, 36, 870, 1318, 12, '#10161d');
+  if (sh > 0.2) rect(ctx, 36, 882 - Math.max(2, sh), 1318, Math.max(2, sh), tempColor(tag(S, 'CTMT.t')));
   for (const v of PRI_VESSELS) vessel(ctx, S, v);
   drawPipes(ctx, S, PRI_PIPES, t);
   priLabels(ctx);
   // containment spray droplets
-  if (csQ(S) && fluid(S, 'CSD').lvl > 0.5) {
+  if (nz(csQ(S)) > 1 && fluid(S, 'CSD').lvl > 0.5) {
     ctx.fillStyle = tempColor(tag(S, 'CSD.t'));
-    for (let x = 340; x < 540; x += 22) for (let k = 0; k < 3; k++) ctx.fillRect(x + ((x * 7) % 9), 74 + ((k * 12 + t * 60 + x) % 36), 2, 5);
+    for (let x = 260; x < 440; x += 20) for (let k = 0; k < 2; k++) ctx.fillRect(x + ((x * 7) % 9), 68 + ((k * 9 + t * 40 + x) % 17), 2, 4);
   }
   // pumps
-  pump(ctx, S, 'RCP2', 420, 650, 25, 'r', t); pump(ctx, S, 'RCP1', 860, 650, 25, 'l', t);
-  for (const [id, y] of [['CSP1', 150], ['CSP2', 220], ['SIP1', 330], ['SIP2', 400], ['RHR1', 520], ['RHR2', 590], ['CHP1', 962], ['CHP2', 1012]]) {
-    pump(ctx, S, id, 1612, y, 19, 'l', t);
-    text(ctx, id.slice(-1), 1640, y - 17, 15, C.text, 'center');
-  }
+  for (const { k, X, yX } of LOOP) pump(ctx, S, 'RCP' + k, X(300), yX, 21, k % 2 ? 'r' : 'l', t);
+  for (const [pre, ys] of Object.entries(PUMP_Y)) ys.forEach((y, i) => {
+    pump(ctx, S, pre + (i + 1), 1500, y, 18, 'l', t);
+    text(ctx, String(i + 1), 1530, y - 15, 15, C.text, 'center');
+  });
   // valves
-  valve(ctx, S, 'PORV1', 752, 95, t); valve(ctx, S, 'PORV2', 752, 128, t);
-  valve(ctx, S, 'PBLK1', 854, 95, t); valve(ctx, S, 'PBLK2', 854, 128, t);
-  valve(ctx, S, 'RV_VENT', 640, 252, t, true);
-  valve(ctx, S, 'PZR_SPR', 810, 252, t, true);
-  valve(ctx, S, 'ACC_ISO', 500, 740, t, true); valve(ctx, S, 'ACC_ISO', 780, 740, t, true);
-  valve(ctx, S, 'LTDN_ORF', 1548, 892, t); valve(ctx, S, 'LTDN_ISO', 1616, 892, t);
-  valve(ctx, S, 'CHG_FCV', 1100, 780, t);
+  valve(ctx, S, 'PBLK1', 622, 90, t, false, 10); valve(ctx, S, 'PBLK2', 622, 122, t, false, 10);
+  valve(ctx, S, 'PORV1', 694, 90, t, false, 10); valve(ctx, S, 'PORV2', 694, 122, t, false, 10);
+  valve(ctx, S, 'RV_VENT', 800, 196, t, true, 9);
+  valve(ctx, S, 'PZR_SPR', 480, 166, t, true, 10);
+  for (const { k, X, riser } of LOOP) valve(ctx, S, 'ACC_ISO', X(k > 2 ? 320 : 290), k > 2 ? 760 : 707, t, false, 9);
+  valve(ctx, S, 'LTDN_ORF', 1190, 862, t, false, 10); valve(ctx, S, 'LTDN_ISO', 1272, 862, t, false, 10);
+  valve(ctx, S, 'CHG_FCV', 1330, 848, t, false, 9);
   const src = ctl(S, 'RHR_SRC');
-  valveWhen(ctx, Number.isFinite(src) ? src === 0 : undefined, 1680, 494, true);
-  valveWhen(ctx, Number.isFinite(src) ? src === 1 : undefined, 1640, 745, false);
-  valveWhen(ctx, Number.isFinite(src) ? src === 2 : undefined, 1640, 915, false);
-  heatx(ctx, 1438, 520, 66, 30); heatx(ctx, 1400, 892, 56, 26);
+  valveWhen(ctx, Number.isFinite(src) ? src === 0 : undefined, 1560, 885, true, 10);
+  valveWhen(ctx, Number.isFinite(src) ? src === 1 : undefined, 1320, 788, false, 10);
+  heatx(ctx, 1405, 662, 26, 30); heatx(ctx, 1470, 862, 56, 20);
   // pressurizer heaters and spray
   const htr = nz(tag(S, 'PZR_HTR.out')) > 1 || state(S, 'PZR_BU') === 1;
-  line(ctx, [[860, 318], [868, 304], [876, 318], [884, 304], [892, 318], [900, 304], [908, 318], [916, 304], [922, 318]], htr ? C.red : C.grey, 3);
-  if (sprayQ(S) > 0.3) for (let i = -2; i <= 2; i++) line(ctx, [[846, 185], [866 + Math.abs(i) * -3, 198 + i * 9]], 'rgba(230,245,255,0.8)', 1.5);
-  text(ctx, 'HEATERS', 891, 290, 14, htr ? '#fff' : C.dim, 'center');
+  line(ctx, [[514, 214], [522, 200], [530, 214], [538, 200], [546, 214], [554, 200], [562, 214], [566, 206]], htr ? C.red : C.grey, 3);
+  if (nz(J('SPRAY')(S)) > 0.3) for (let i = -2; i <= 2; i++) line(ctx, [[510, 92], [526 + Math.abs(i) * -2 + i * 7, 114]], 'rgba(230,245,255,0.8)', 1.5);
 
   // ---- numbers ----
-  for (const [k, x] of [[2, 190], [1, 1090]]) readout(ctx, x, 190, 66, '', fmt(tag(S, `sg${k}.lvl`), 0), '%', 18);
-  for (const [k, x] of [[2, 331], [1, 1222]]) {
-    const w = k === 2 ? 100 : 96;
-    readout(ctx, x, 150, w, `SG${k} LEVEL`, fmt(tag(S, `sg${k}.lvl`), 1), '%');
-    readout(ctx, x, 204, w, 'PRESSURE', fmt(tag(S, `sg${k}.p`), 2), 'MPa');
-    readout(ctx, x, 258, w, 'SHELL', fmt(tag(S, `SG${k}.t`), 0), '°C');
+  for (const { k, X, rows } of LOOP) {
+    const a = X(252), b = X(372), L = Math.min(a, b), R = Math.max(a, b);
+    readout(ctx, L, rows, 104, `SG${k} LEVEL`, fmt(tag(S, `sg${k}.lvl`), 1), '%', 18);
+    readout(ctx, R, rows, 104, `SG${k} PRESS`, fmt(tag(S, `sg${k}.p`), 2), 'MPa', 18);
+    readout(ctx, L, rows + 50, 104, `T HOT ${k}`, fmt(tag(S, 'th' + k), 1), '°C', 18);
+    readout(ctx, R, rows + 50, 104, `T COLD ${k}`, fmt(tag(S, 'tc' + k), 1), '°C', 18);
+    readout(ctx, L, rows + 100, 104, `FLOW ${k}`, fmt(tag(S, `loop${k}.flow`), 0), 'kg/s', 18);
+    readout(ctx, R, rows + 100, 104, `RCP ${k} VIB`, fmt(tag(S, `RCP${k}.vib`), 0), 'µm', 18);
+    readout(ctx, X(k > 2 ? 210 : 100), 731, 66, '', fmt(tag(S, `ACC${k}.lvl`), 0), '%', 16);
+    readout(ctx, X(k > 2 ? 210 : 100), 756, 66, '', fmt(tag(S, `ACC${k}.p`), 1), 'MPa', 16);
   }
-  readout(ctx, 757, 190, 90, 'PZR PRESS', fmt(tag(S, 'pzr.p'), 2), '', 20);
-  readout(ctx, 757, 238, 90, 'PZR LEVEL', fmt(tag(S, 'pzr.lvl'), 1), '%');
-  readout(ctx, 975, 280, 70, 'LIQUID', fmt(first(tag(S, 'pzr.t'), tag(S, 'PZR.t')), 0), '°C', 18);
-  readout(ctx, 975, 328, 70, 'SURGE', fmt(tag(S, 'surge.flow'), 1), '', 18);
-  readout(ctx, 505, 196, 96, 'PRT PRESS', fmt(tag(S, 'PRT.p'), 0), 'kPa', 18);
-  readout(ctx, 505, 244, 96, 'PRT LEVEL', fmt(tag(S, 'PRT.lvl'), 0), '%', 18);
-  readout(ctx, 418, 408, 88, 'T HOT 2', fmt(tag(S, 'th2'), 1), '°C');
-  readout(ctx, 862, 408, 80, 'T HOT 1', fmt(tag(S, 'th1'), 1), '°C', 18);
-  readout(ctx, 418, 474, 88, 'VESSEL LVL', fmt(tag(S, 'rv.lvl'), 0), '%');
-  readout(ctx, 418, 528, 88, 'CORE EXIT', fmt(first(num(S.core?.cet), tag(S, 'UP.t')), 0), '°C');
-  readout(ctx, 862, 492, 80, 'POWER', fmt(tag(S, 'nis.pr'), 1), '%', 18);
-  readout(ctx, 862, 546, 80, 'HEAD', fmt(tag(S, 'UH.t'), 0), '°C', 18);
-  for (const [k, x] of [[2, 420], [1, 860]]) {
-    readout(ctx, x - (k === 2 ? 26 : -20), 682, 96, `T COLD ${k}`, fmt(tag(S, 'tc' + k), 1), '°C', 18);
-  }
-  readout(ctx, 394, 728, 116, 'LOOP 2 FLOW', fmt(tag(S, 'loop2.flow'), 0), 'kg/s', 18);
-  readout(ctx, 1096, 668, 116, 'LOOP 1 FLOW', fmt(tag(S, 'loop1.flow'), 0), 'kg/s', 18);
-  for (const [k, x] of [[2, 580], [1, 700]]) {
-    readout(ctx, x, 731, 70, '', fmt(tag(S, `ACC${k}.lvl`), 0), '%', 18);
-    readout(ctx, x, 766, 70, '', fmt(tag(S, `ACC${k}.p`), 1), 'MPa', 17);
-  }
-  readout(ctx, 1830, 150, 104, 'LEVEL', fmt(tag(S, 'RWST.lvl'), 1), '%');
-  readout(ctx, 1830, 204, 104, 'TEMP', fmt(tag(S, 'RWST.t'), 0), '°C');
-  readout(ctx, 1800, 882, 84, '', fmt(tag(S, 'VCT.lvl'), 0), '%');
-  readout(ctx, 1863, 698, 64, '', fmt(tag(S, 'BAT.lvl'), 0), '%', 18);
-  readout(ctx, 1400, 276, 110, 'SI FLOW', fmt(tag(S, 'si.flow'), 1), 'kg/s');
-  readout(ctx, 1448, 420, 110, 'RHR FLOW', fmt(tag(S, 'rhr.flow'), 0), 'kg/s');
-  readout(ctx, 1448, 556, 100, 'RHR OUT', fmt(tag(S, 'rhr.tout'), 0), '°C', 18);
-  readout(ctx, 1180, 791, 120, '', fmt(tag(S, 'chg.flow'), 1), 'kg/s', 18);
-  readout(ctx, 945, 901, 112, '', fmt(tag(S, 'ltdn.flow'), 1), 'kg/s', 16);
-  readout(ctx, 1070, 901, 100, '', fmt(tag(S, 'ltdn.t'), 0), '°C', 16);
-  readout(ctx, 1765, 728, 92, 'MAKEUP', fmt(tag(S, 'mu.flow'), 1), 'kg/s', 18);
-  readout(ctx, 1214, 668, 104, 'SEAL INJ', fmt(tag(S, 'seal.flow'), 1), 'kg/s', 18);
+  readout(ctx, 640, 146, 96, 'PZR PRESS', fmt(tag(S, 'pzr.p'), 2), '', 18);
+  readout(ctx, 745, 146, 92, 'PZR LEVEL', fmt(tag(S, 'pzr.lvl'), 1), '%', 18);
+  readout(ctx, 640, 188, 96, 'PZR TEMP', fmt(first(tag(S, 'pzr.t'), tag(S, 'PZR.t')), 0), '°C', 16);
+  readout(ctx, 745, 188, 92, 'SURGE', fmt(tag(S, 'surge.flow'), 1), '', 16);
+  readout(ctx, 858, 146, 90, 'PRT kPa', fmt(tag(S, 'PRT.p'), 0), '', 18);
+  readout(ctx, 858, 188, 90, 'PRT LVL', fmt(tag(S, 'PRT.lvl'), 0), '%', 16);
+  text(ctx, `HEAD ${fmt(tag(S, 'UH.t'), 0)} °C`, 700, 668, 15, '#fff', 'center');
+  readout(ctx, 645, 712, 90, 'VESSEL LVL', fmt(tag(S, 'rv.lvl'), 0), '%', 18);
+  readout(ctx, 741, 712, 82, 'CORE EXIT', fmt(first(num(S.core?.cet), tag(S, 'UP.t')), 0), '°C', 18);
+  readout(ctx, 818, 712, 66, 'POWER', fmt(tag(S, 'nis.pr'), 0), '%', 18);
+  readout(ctx, 650, 896, 100, '', fmt(tag(S, 'RWST.lvl'), 1), '%', 18); text(ctx, 'LEVEL', 592, 910, 15, C.text, 'right');
+  readout(ctx, 850, 896, 100, '', fmt(tag(S, 'RWST.t'), 0), '°C', 18); text(ctx, 'TEMP', 792, 910, 15, C.text, 'right');
+  // right-hand column
+  readout(ctx, 1672, 106, 120, 'SPRAY FLOW', fmt(tag(S, 'cs.flow'), 0), 'kg/s', 18);
+  readout(ctx, 1672, 300, 120, 'SI FLOW', fmt(tag(S, 'si.flow'), 1), 'kg/s', 18);
+  readout(ctx, 1672, 470, 120, 'RHR FLOW', fmt(tag(S, 'rhr.flow'), 0), 'kg/s', 18);
+  readout(ctx, 1672, 524, 120, 'RHR OUT', fmt(tag(S, 'rhr.tout'), 0), '°C', 18);
+  readout(ctx, 1672, 588, 120, 'MAKEUP', fmt(tag(S, 'mu.flow'), 1), 'kg/s', 18);
+  readout(ctx, 1672, 646, 120, 'CHARGING', fmt(tag(S, 'chg.flow'), 1), 'kg/s', 18);
+  readout(ctx, 1672, 772, 120, 'SEAL INJ', fmt(tag(S, 'seal.flow'), 1), 'kg/s', 18);
+  readout(ctx, 1672, 874, 120, 'LETDOWN', fmt(tag(S, 'ltdn.flow'), 1), 'kg/s', 18);
+  readout(ctx, 1810, 874, 110, 'LTDN TEMP', fmt(tag(S, 'ltdn.t'), 0), '°C', 18);
+  readout(ctx, 1830, 724, 74, '', fmt(tag(S, 'VCT.lvl'), 0), '%', 18);
+  readout(ctx, 1845, 568, 74, '', fmt(tag(S, 'BAT.lvl'), 0), '%', 18);
   // containment atmosphere
-  readout(ctx, 118, 708, 120, 'CTMT PRESS', fmt(tag(S, 'ctmt.p'), 0), 'kPa');
-  readout(ctx, 118, 758, 120, 'CTMT TEMP', fmt(tag(S, 'ctmt.t'), 0), '°C');
-  readout(ctx, 118, 808, 120, 'SUMP', fmt(tag(S, 'ctmt.sump'), 2), 'm');
-  readout(ctx, 118, 858, 120, 'RAD mSv/h', fmt(tag(S, 'ctmt.rad'), 2), '', 18);
+  text(ctx, 'CONTAINMENT', 1830, 66, 17, '#fff', 'center');
+  readout(ctx, 1830, 82, 120, 'PRESSURE', fmt(tag(S, 'ctmt.p'), 0), 'kPa', 18);
+  readout(ctx, 1830, 134, 120, 'TEMP', fmt(tag(S, 'ctmt.t'), 0), '°C', 18);
+  readout(ctx, 1830, 186, 120, 'SUMP', fmt(tag(S, 'ctmt.sump'), 2), 'm', 18);
+  readout(ctx, 1830, 238, 120, 'RAD mSv/h', fmt(tag(S, 'ctmt.rad'), 2), '', 18);
   // banner
-  PRI_BANNER.forEach(([label, k, dec, unit], i) => readout(ctx, 104 + i * 180, 962, 166, label, fmt(tag(S, k), dec), unit, 34));
+  PRI_BANNER.forEach(([label, k, dec, unit], i) => readout(ctx, 150 + i * 270, 962, 220, label, fmt(tag(S, k), dec), unit, 34));
   legend(ctx, 30, 1034);
   const trip = tag(S, 'rps.trip') === 1, si = tag(S, 'si.on') === 1;
-  if (trip && flash(t, 1.5)) rect(ctx, 520, 1030, 220, 34, C.red);
-  text(ctx, trip ? 'REACTOR TRIP' : 'TRIP BKRS ' + (tag(S, 'rtb') === 1 ? 'CLOSED' : 'OPEN'), 630, 1048, 22, trip ? '#fff' : C.dim, 'center');
-  if (si) { rect(ctx, 760, 1030, 250, 34, flash(t) ? C.red : '#6d1712'); text(ctx, 'SAFETY INJECTION', 885, 1048, 22, '#fff', 'center'); }
+  if (trip && flash(t, 1.5)) rect(ctx, 720, 1030, 220, 34, C.red);
+  text(ctx, trip ? 'REACTOR TRIP' : 'TRIP BKRS ' + (tag(S, 'rtb') === 1 ? 'CLOSED' : 'OPEN'), 830, 1048, 22, trip ? '#fff' : C.dim, 'center');
+  if (si) { rect(ctx, 990, 1030, 250, 34, flash(t) ? C.red : '#6d1712'); text(ctx, 'SAFETY INJECTION', 1115, 1048, 22, '#fff', 'center'); }
 }
 
 // ---------- SECONDARY mimic ----------
-const msQ = (k) => J('SGS' + k, `ms${k}.flow`);
-const fwQ = (k) => J('FWIV' + k, `fw${k}.flow`);
-const afQ = (k) => J('AFI' + k, `af${k}.flow`);
-const msT = (S) => nz(tag(S, 'ms1.flow')) + nz(tag(S, 'ms2.flow'));
+const msT = (S) => LOOPS.reduce((a, k) => a + nz(tag(S, `ms${k}.flow`)), 0);
 const gvQ = (S) => (nz(tag(S, 'turb.gv')) > 0.5 && nz(tag(S, 'turb.rpm')) > 5 ? Math.max(1, msT(S) * (1 - nz(tag(S, 'dump.pos')) / 100)) : 0);
-const dumpQ = (S) => (nz(tag(S, 'dump.pos')) > 0.5 ? Math.max(20, (tag(S, 'dump.pos') / 100) * 500) : 0);
+const dumpQ = (S) => (nz(tag(S, 'dump.pos')) > 0.5 ? Math.max(20, (tag(S, 'dump.pos') / 100) * 1500) : 0);
 const cdQ = J('CDX', 'cd.flow');
-const feedQ = (S) => nz(tag(S, 'fw1.flow')) + nz(tag(S, 'fw2.flow'));
+const feedQ = (S) => LOOPS.reduce((a, k) => a + nz(tag(S, `fw${k}.flow`)), 0);
 const cwQ = J('CWT', 'cw.flow');
-const sbQ = (k) => J('MSBV' + k, (S) => (open(S, 'MSBV' + k) ? 10 : 0));
+const SGY = LOOPS.map((k) => 52 + (k - 1) * 232); // top of each steam generator row
+const CDPY = [690, 750, 810], MFPY = [690, 740, 790, 840];
 
+const sgPipes = (k) => {
+  const y = SGY[k - 1];
+  return [
+    P('SL' + k, [[148, y + 50], [500, y + 50]], { d: 18, z: 4, q: J('SGS' + k, `ms${k}.flow`), nom: 650 }),
+    P('SL' + k, [[365, y + 50], [365, y + 24], [435, y + 24], [435, y + 50]], { d: 6, z: 4, q: J('MSBV' + k), nom: 30 }),
+    P('SL' + k, [[232, y + 50], [232, y + 12]], { d: 9, z: 2, q: jq('ARV' + k, 'MSSV' + k), nom: 150 }),
+    P('FL' + k, [[460, y + 160], [148, y + 160]], { d: 14, z: 2, q: J('FWIV' + k, `fw${k}.flow`), nom: 650 }),
+    P('FL' + k, [[372, y + 160], [372, y + 132], [290, y + 132], [290, y + 160]], { d: 6, z: 2, q: J('FBV' + k), nom: 100 }),
+    P('CST', [[425, y + 206], [308, y + 206]], { d: 9, z: 1, q: J('AFM' + k), nom: 30 }),
+    P('AF' + k, [[274, y + 206], [186, y + 206], [186, y + 190], [148, y + 190]], { d: 9, z: 1, q: J('AFI' + k, `af${k}.flow`), nom: 30 }),
+  ];
+};
 const SEC_PIPES = [
-  P('SL1', [[160, 150], [160, 100], [460, 100], [460, 260], [506, 260]], { d: 22, z: 3, q: msQ(1), nom: 550 }),
-  P('SL2', [[160, 562], [160, 515], [460, 515], [460, 380], [506, 380]], { d: 22, z: 3, q: msQ(2), nom: 550 }),
-  P('SL1', [[310, 100], [310, 72], [380, 72], [380, 100]], { d: 6, z: 3, q: sbQ(1), nom: 10 }),
-  P('SL2', [[310, 515], [310, 487], [380, 487], [380, 515]], { d: 6, z: 3, q: sbQ(2), nom: 10 }),
-  P('SL1', [[268, 100], [268, 58]], { d: 9, z: 2, q: jsum(J('ARV1', (S) => (nz(tag(S, 'ARV1.out')) > 1 ? 40 : 0)), J('MSSV1')), nom: 50 }),
-  P('SL2', [[268, 515], [268, 556]], { d: 9, z: 2, q: jsum(J('ARV2', (S) => (nz(tag(S, 'ARV2.out')) > 1 ? 40 : 0)), J('MSSV2')), nom: 50 }),
-  P('SH', [[521, 225], [521, 420]], { d: 30, z: 4 }),
-  P('SH', [[536, 300], [642, 300]], { d: 22, z: 3, q: J('GOV', gvQ), nom: 1100 }),
-  P('SH', [[521, 420], [521, 470], [1082, 470]], { d: 14, z: 3, q: J('DUMP', dumpQ), nom: 500 }),
-  P('TC', [[715, 300], [762, 300]], { d: 22, z: 3, q: J('HP', gvQ), nom: 1100 }),
-  P('MSR', [[840, 345], [840, 390], [885, 390], [885, 180], [915, 180]], { d: 22, z: 3, q: J('HP', gvQ), nom: 1100 }),
-  P('MSR', [[1065, 180], [1210, 180], [1210, 262]], { d: 26, z: 3, q: J('LP', gvQ), nom: 1100 }),
+  ...LOOPS.flatMap(sgPipes),
+  P('SH', [[500, SGY[0] + 50], [500, 300]], { d: 24, z: 5, q: jq('MSIV1', 'MSIV2'), nom: 1300 }),
+  P('SH', [[500, SGY[3] + 50], [500, 300]], { d: 24, z: 5, q: jq('MSIV3', 'MSIV4'), nom: 1300 }),
+  P('SH', [[500, 300], [620, 300]], { d: 22, z: 6, q: J('GOV', gvQ), nom: 2600 }),
+  P('SH', [[500, 440], [1084, 440]], { d: 14, z: 3, q: J('DUMP', dumpQ), nom: 1500 }),
+  P('TC', [[678, 300], [724, 300]], { d: 22, z: 3, q: J('HP', gvQ), nom: 2100 }),
+  P('MSR', [[800, 336], [800, 385], [852, 385], [852, 155], [884, 155]], { d: 18, z: 3, q: J('HP', gvQ), nom: 2100 }),
+  P('MSR', [[945, 183], [945, 264]], { d: 22, z: 3, q: J('LP', gvQ), nom: 1650 }),
+  P('LPX', [[978, 270], [978, 232], [1078, 232], [1078, 183]], { d: 22, z: 3, q: J('LP', gvQ), nom: 1650 }),
+  P('LPX', [[1118, 155], [1235, 155], [1235, 278]], { d: 24, z: 3, q: J('LP2', gvQ), nom: 1250 }),
   // circulating water
-  P('CWI', [[1560, 560], [1340, 560]], { d: 26, z: 3, q: cwQ, nom: 30000 }),
-  P('CWO', [[1340, 500], [1560, 500]], { d: 26, z: 3, q: cwQ, nom: 30000 }),
-  // condensate and feed
-  P('CDH', [[1210, 642], [1210, 720], [1172, 720]], { d: 16, z: 3, q: cdQ, nom: 1000 }),
-  P('CDH', [[1210, 720], [1210, 790], [1172, 790]], { d: 16, z: 3, q: J('CDP2', (S) => (open(S, 'CDP2') ? cdQ(S) / 2 : 0)), nom: 1000 }),
-  P('CDH', [[1134, 720], [860, 720]], { d: 16, z: 3, q: cdQ, nom: 1000 }),
-  P('CDH', [[1134, 790], [1100, 790], [1100, 720]], { d: 16, z: 3, q: J('CDP2', (S) => (open(S, 'CDP2') ? cdQ(S) / 2 : 0)), nom: 1000 }),
-  P('FPS', [[860, 720], [722, 720]], { d: 18, z: 4, q: cdQ, nom: 1000 }),
-  P('FPS', [[800, 720], [800, 790], [722, 790]], { d: 18, z: 3, q: J('MFP2', (S) => (open(S, 'MFP2') ? feedQ(S) / 2 : 0)), nom: 1000 }),
-  P('FWH', [[684, 720], [400, 720]], { d: 18, z: 4, q: feedQ, nom: 1000 }),
-  P('FWH', [[684, 790], [650, 790], [650, 720]], { d: 18, z: 3, q: J('MFP2', (S) => (open(S, 'MFP2') ? feedQ(S) / 2 : 0)), nom: 1000 }),
-  P('FL1', [[400, 720], [400, 420], [242, 420]], { d: 16, z: 2, q: fwQ(1), nom: 550 }),
-  P('FL2', [[400, 720], [400, 830], [242, 830]], { d: 16, z: 2, q: fwQ(2), nom: 550 }),
-  P('FL1', [[375, 420], [375, 386], [315, 386], [315, 420]], { d: 6, z: 2, q: J('FBV1', (S) => (nz(tag(S, 'FBV1.out')) > 1 ? fwQ(1)(S) : 0)), nom: 100 }),
-  P('FL2', [[375, 830], [375, 796], [315, 796], [315, 830]], { d: 6, z: 2, q: J('FBV2', (S) => (nz(tag(S, 'FBV2.out')) > 1 ? fwQ(2)(S) : 0)), nom: 100 }),
-  // aux feed and makeup
-  P('CST', [[622, 985], [462, 985]], { d: 12, z: 2, q: (S) => nz(tag(S, 'af1.flow')) + nz(tag(S, 'af2.flow')), nom: 60 }),
-  P('CST', [[560, 985], [560, 930], [462, 930]], { d: 12, z: 2, q: (S) => (open(S, 'AFP1') ? 25 : 0), nom: 60 }),
-  P('CST', [[560, 985], [560, 1040], [462, 1040]], { d: 12, z: 2, q: (S) => (open(S, 'AFPT') ? 25 : 0), nom: 60 }),
-  P('AF1', [[424, 930], [254, 930], [254, 450], [242, 450]], { d: 10, z: 1, q: afQ(1), nom: 40 }),
-  P('AF2', [[424, 985], [300, 985], [300, 860], [242, 860]], { d: 10, z: 1, q: afQ(2), nom: 40 }),
-  P('AF2', [[424, 1040], [330, 1040], [330, 985]], { d: 10, z: 1, q: (S) => (open(S, 'AFPT') ? 20 : 0), nom: 40 }),
-  P('CST', [[722, 960], [1300, 960], [1300, 642]], { d: 8, z: 1, q: J('HWMU', (S) => (open(S, 'HW_MU') ? 10 : 0)), nom: 20 }),
+  P('CWI', [[1560, 560], [1338, 560]], { d: 26, z: 3, q: cwQ, nom: 55000 }),
+  P('CWO', [[1338, 500], [1560, 500]], { d: 26, z: 3, q: cwQ, nom: 55000 }),
+  // condensate
+  P('CDH', [[1210, 620], [1210, CDPY[0]], [1152, CDPY[0]]], { d: 14, z: 3, q: cdQ, nom: 1900 }),
+  P('CDH', [[1210, CDPY[0]], [1210, CDPY[2]], [1152, CDPY[2]]], { d: 14, z: 3, q: J('CDP3'), nom: 900 }),
+  P('CDH', [[1210, CDPY[1]], [1152, CDPY[1]]], { d: 14, z: 3, q: J('CDP2'), nom: 900 }),
+  P('CDH', [[1134, CDPY[0]], [860, CDPY[0]]], { d: 16, z: 4, q: cdQ, nom: 1900 }),
+  P('CDH', [[1134, CDPY[2]], [1100, CDPY[2]], [1100, CDPY[0]]], { d: 14, z: 3, q: J('CDP3'), nom: 900 }),
+  P('CDH', [[1134, CDPY[1]], [1100, CDPY[1]]], { d: 14, z: 3, q: J('CDP2'), nom: 900 }),
+  P('FPS', [[860, 690], [736, 690]], { d: 18, z: 4, q: cdQ, nom: 1900 }),
+  // feed pumps between their suction and discharge headers
+  P('FPS', [[800, MFPY[0]], [800, MFPY[3]]], { d: 16, z: 3, q: jq('MFP2', 'MFP3', 'MFP4'), nom: 2600 }),
+  ...MFPY.slice(1).map((y, i) => P('FPS', [[800, y], [736, y]], { d: 12, z: 3, q: J('MFP' + (i + 2)), nom: 870 })),
+  ...MFPY.slice(1).map((y, i) => P('FWH', [[704, y], [650, y]], { d: 12, z: 3, q: J('MFP' + (i + 2)), nom: 870 })),
+  P('FWH', [[650, MFPY[3]], [650, MFPY[0]]], { d: 16, z: 3, q: jq('MFP2', 'MFP3', 'MFP4'), nom: 2600 }),
+  P('FWH', [[704, 690], [460, 690]], { d: 18, z: 4, q: feedQ, nom: 2600 }),
+  P('FWH', [[460, 690], [460, SGY[0] + 160]], { d: 16, z: 2, q: jq('FCV1', 'FBV1', 'FCV2', 'FBV2', 'FCV3', 'FBV3'), nom: 1900 }),
+  P('FWH', [[460, 690], [460, SGY[3] + 160]], { d: 16, z: 2, q: jq('FCV4', 'FBV4'), nom: 650 }),
+  // aux feed suction and hotwell makeup
+  P('CST', [[562, 1000], [425, 1000], [425, SGY[0] + 206]], { d: 9, z: 1, q: jq('AFM1', 'AFM2', 'AFM3', 'AFM4'), nom: 90 }),
+  P('CST', [[658, 980], [1300, 980], [1300, 620]], { d: 8, z: 1, q: J('HWMU'), nom: 40 }),
 ];
 const SEC_VESSELS = [
-  { n: 'SG1', x: 80, y: 148, w: 162, h: 322, rt: 70, rb: 28 },
-  { n: 'SG2', x: 80, y: 560, w: 162, h: 322, rt: 70, rb: 28 },
-  { n: 'TC', x: 640, y: 270, w: 76, h: 60, rt: 16, rb: 16 },
-  { n: 'MSR', x: 915, y: 150, w: 150, h: 60, rt: 26, rb: 26 },
-  { n: 'COND', x: 1080, y: 420, w: 262, h: 222, rt: 4, rb: 18 },
-  { n: 'CST', x: 622, y: 912, w: 100, h: 140, rt: 24, rb: 4 },
+  ...LOOPS.map((k) => ({ n: 'SG' + k, x: 40, y: SGY[k - 1] + 14, w: 110, h: 200, rt: 46, rb: 24 })),
+  { n: 'TC', x: 620, y: 270, w: 60, h: 60, rt: 16, rb: 16 },
+  { n: 'MSR', x: 884, y: 126, w: 126, h: 58, rt: 26, rb: 26 },
+  { n: 'LPX', x: 1038, y: 126, w: 82, h: 58, rt: 20, rb: 20 },
+  { n: 'COND', x: 1080, y: 420, w: 262, h: 202, rt: 4, rb: 18 },
+  { n: 'CST', x: 560, y: 932, w: 100, h: 122, rt: 24, rb: 4 },
 ];
 function turbineShape(ctx, pts, color) {
   ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.closePath();
   ctx.fillStyle = color; ctx.fill(); ctx.strokeStyle = C.wall; ctx.lineWidth = 3; ctx.stroke();
 }
 function secLabels(ctx) {
-  text(ctx, 'SG 1', 161, 196, 24, '#fff', 'center'); text(ctx, 'SG 2', 161, 608, 24, '#fff', 'center');
-  text(ctx, 'ATMOS', 281, 56, 14, C.dim); text(ctx, 'MSIV 1', 420, 126, 15, C.text, 'center'); text(ctx, 'MSIV 2', 420, 541, 15, C.text, 'center');
-  text(ctx, 'ATMOS', 281, 556, 14, C.dim);
-  text(ctx, 'STEAM', 545, 205, 15, C.text); text(ctx, 'HEADER', 545, 223, 15, C.text);
-  text(ctx, 'STOP', 568, 326, 14, C.dim, 'center'); text(ctx, 'GOV', 612, 326, 14, C.dim, 'center');
-  text(ctx, 'CHEST', 678, 248, 15, C.text, 'center');
-  text(ctx, 'HP TURBINE', 810, 242, 16, '#fff', 'center');
-  text(ctx, 'MSR / REHEAT', 990, 134, 15, C.text, 'center');
-  text(ctx, 'LP TURBINE', 1288, 242, 16, '#fff', 'center');
-  text(ctx, 'STEAM DUMP', 800, 448, 15, C.text, 'center');
+  LOOPS.forEach((k) => {
+    const y = SGY[k - 1];
+    text(ctx, `SG ${k}`, 95, y + 33, 20, '#fff', 'center');
+    text(ctx, 'ATMOS', 242, y + 12, 14, C.dim);
+    text(ctx, `MSIV ${k}`, 400, y + 70, 14, C.text, 'center');
+    text(ctx, 'ISOL', 196, y + 141, 14, C.dim, 'center');
+    text(ctx, `AFP ${k}`, 314, y + 191, 14, C.text);
+  });
+  text(ctx, 'STEAM', 516, 244, 14, C.text); text(ctx, 'HEADER', 516, 262, 14, C.text);
+  text(ctx, 'STOP', 542, 326, 14, C.dim, 'center'); text(ctx, 'GOV', 586, 326, 14, C.dim, 'center');
+  text(ctx, 'CHEST', 650, 254, 14, C.text, 'center');
+  text(ctx, 'HP', 772, 244, 16, '#fff', 'center');
+  text(ctx, 'LP 1', 906, 244, 16, '#fff', 'center');
+  text(ctx, 'LP 2', 1180, 244, 16, '#fff', 'center');
+  text(ctx, 'MSR', 947, 155, 16, '#fff', 'center'); text(ctx, 'LPX', 1079, 155, 16, '#fff', 'center');
+  text(ctx, 'STEAM DUMP', 800, 422, 15, C.text, 'center');
   text(ctx, 'CONDENSER', 1210, 440, 18, '#fff', 'center');
   text(ctx, 'CIRC OUT', 1570, 500, 15, C.dim); text(ctx, 'CIRC IN', 1570, 560, 15, C.dim);
-  text(ctx, 'CDP 1', 1153, 694, 15, C.text, 'center'); text(ctx, 'CDP 2', 1153, 818, 15, C.text, 'center');
-  text(ctx, 'LP HEATERS', 985, 690, 15, C.text, 'center'); text(ctx, 'HP HEATERS', 545, 690, 15, C.text, 'center');
-  text(ctx, 'MFP 1', 703, 694, 15, C.text, 'center'); text(ctx, 'MFP 2', 703, 818, 15, C.text, 'center');
-  text(ctx, 'CST', 672, 934, 18, '#fff', 'center');
-  text(ctx, 'AFP 1', 443, 908, 14, C.text, 'center'); text(ctx, 'AFP 2', 443, 964, 14, C.text, 'center'); text(ctx, 'AFP-T', 443, 1064, 14, C.text, 'center');
-  text(ctx, 'HOTWELL MAKEUP', 960, 946, 14, C.dim, 'center');
-  text(ctx, 'FEED 1', 385, 640, 14, C.dim, 'right'); text(ctx, 'FEED 2', 411, 806, 14, C.dim);
-  text(ctx, 'FBV', 345, 373, 14, C.dim, 'center'); text(ctx, 'FBV', 345, 783, 14, C.dim, 'center');
+  CDPY.forEach((y, i) => text(ctx, String(i + 1), 1172, y - 18, 14, C.text, 'center'));
+  text(ctx, 'CONDENSATE PUMPS', 1150, 844, 14, C.dim, 'center');
+  MFPY.forEach((y, i) => text(ctx, String(i + 1), 746, y - 19, 14, C.text, 'center'));
+  text(ctx, 'FEED PUMPS', 724, 876, 14, C.dim, 'center');
+  text(ctx, 'LP HEATERS', 985, 660, 15, C.text, 'center'); text(ctx, 'HP HEATERS', 560, 660, 15, C.text, 'center');
+  text(ctx, 'CST', 610, 954, 18, '#fff', 'center');
+  text(ctx, 'HOTWELL MAKEUP', 960, 966, 14, C.dim, 'center');
   text(ctx, 'GRID', 1735, 300, 22, C.text);
 }
 function drawSecondary(ctx, S, t) {
   rect(ctx, 0, 0, 1920, 1080, C.bg);
-  rect(ctx, 1376, 628, 528, 440, C.panel, C.edge, 2);
+  rect(ctx, 1376, 636, 528, 432, C.panel, C.edge, 2);
   titleBar(ctx, S, 1920, 'MAIN STEAM · TURBINE · CONDENSATE · FEEDWATER');
   for (const v of SEC_VESSELS) vessel(ctx, S, v);
   drawPipes(ctx, S, SEC_PIPES, t);
   // turbines, shaft, generator
   const rpm = tag(S, 'turb.rpm'), spinning = rpm > 5;
   const rotorC = spinning ? '#27435f' : '#151c25';
-  line(ctx, [[850, 300], [1080, 300]], C.wall, 8); line(ctx, [[1340, 300], [1420, 300]], C.wall, 8);
-  turbineShape(ctx, [[760, 272], [862, 254], [862, 346], [760, 328]], rotorC);
-  turbineShape(ctx, [[1080, 254], [1210, 280], [1340, 254], [1340, 346], [1210, 320], [1080, 346]], rotorC);
-  turbineShape(ctx, [[1120, 337], [1300, 337], [1342, 420], [1080, 420]], gasColor(tag(S, 'COND.air')));
+  line(ctx, [[820, 300], [900, 300]], C.wall, 8); line(ctx, [[990, 300], [1140, 300]], C.wall, 8); line(ctx, [[1330, 300], [1390, 300]], C.wall, 8);
+  turbineShape(ctx, [[724, 276], [820, 260], [820, 340], [724, 324]], rotorC);
+  turbineShape(ctx, [[900, 276], [990, 262], [990, 338], [900, 324]], rotorC);
+  turbineShape(ctx, [[1140, 262], [1235, 280], [1330, 262], [1330, 338], [1235, 320], [1140, 338]], rotorC);
+  turbineShape(ctx, [[1170, 334], [1300, 334], [1340, 420], [1100, 420]], gasColor(tag(S, 'COND.air')));
   if (spinning) {
-    const ph = (t * Math.min(rpm, 1800) / 40) % 24;
-    for (let x = 778 + ph; x < 852; x += 24) line(ctx, [[x, 274], [x, 326]], '#8fb4da', 2);
-    for (let x = 1092 + ph; x < 1332; x += 24) if (Math.abs(x - 1210) > 24) line(ctx, [[x, 283], [x, 317]], '#8fb4da', 2);
+    const ph = (t * Math.min(rpm, 1500) / 40) % 24;
+    for (const [a, b] of [[732, 816], [908, 984], [1150, 1322]]) for (let x = a + ph; x < b; x += 24) if (Math.abs(x - 1235) > 20) line(ctx, [[x, 282], [x, 318]], '#8fb4da', 2);
   }
   const live = tag(S, 'gen.bk') === 1;
-  line(ctx, [[1540, 300], [1720, 300]], live ? C.red : C.grey, 6);
-  ctx.beginPath(); ctx.arc(1480, 300, 60, 0, Math.PI * 2); ctx.fillStyle = tag(S, 'gen.kv') > 5 ? '#4a1c1c' : '#151c25'; ctx.fill(); ctx.strokeStyle = C.wall; ctx.lineWidth = 3; ctx.stroke();
-  text(ctx, 'GEN', 1480, 300, 24, '#fff', 'center');
-  rect(ctx, 1612, 280, 40, 40, live ? C.red : C.green, '#e8eef4', 2);
-  text(ctx, live ? 'CLOSED' : 'OPEN', 1632, 340, 16, C.text, 'center');
+  line(ctx, [[1500, 300], [1720, 300]], live ? C.red : C.grey, 6);
+  ctx.beginPath(); ctx.arc(1445, 300, 55, 0, Math.PI * 2); ctx.fillStyle = tag(S, 'gen.kv') > 5 ? '#4a1c1c' : '#151c25'; ctx.fill(); ctx.strokeStyle = C.wall; ctx.lineWidth = 3; ctx.stroke();
+  text(ctx, 'GEN', 1445, 300, 24, '#fff', 'center');
+  rect(ctx, 1590, 280, 40, 40, live ? C.red : C.green, '#e8eef4', 2);
+  text(ctx, live ? 'CLOSED' : 'OPEN', 1610, 340, 16, C.text, 'center');
   // condenser tubes
   for (const y of [500, 520, 540, 560]) line(ctx, [[1104, y], [1318, y]], 'rgba(200,215,230,0.45)', 2);
   secLabels(ctx);
-  for (const [id, x, y, dir] of [['MFP1', 703, 720, 'l'], ['MFP2', 703, 790, 'l'], ['CDP1', 1153, 720, 'l'], ['CDP2', 1153, 790, 'l']]) pump(ctx, S, id, x, y, 22, dir, t);
-  for (const [id, y] of [['AFP1', 930], ['AFP2', 985], ['AFPT', 1040]]) pump(ctx, S, id, 443, y, 17, 'l', t);
-  valve(ctx, S, 'MSIV1', 420, 100, t, false, 15); valve(ctx, S, 'MSIV2', 420, 515, t, false, 15);
-  valve(ctx, S, 'MSBV1', 345, 72, t, false, 8); valve(ctx, S, 'MSBV2', 345, 487, t, false, 8);
-  valve(ctx, S, 'ARV1', 268, 78, t, true, 9); valve(ctx, S, 'ARV2', 268, 537, t, true, 9);
+  MFPY.forEach((y, i) => pump(ctx, S, 'MFP' + (i + 1), 720, y, 17, 'l', t));
+  CDPY.forEach((y, i) => pump(ctx, S, 'CDP' + (i + 1), 1150, y, 19, 'l', t));
+  for (const k of LOOPS) {
+    const y = SGY[k - 1];
+    pump(ctx, S, 'AFP' + k, 290, y + 206, 15, 'l', t);
+    valve(ctx, S, 'MSIV' + k, 400, y + 50, t, false, 14);
+    valve(ctx, S, 'MSBV' + k, 400, y + 24, t, false, 8);
+    valve(ctx, S, 'ARV' + k, 232, y + 29, t, true, 9);
+    valve(ctx, S, 'FWIV' + k, 196, y + 160, t, false, 10); valve(ctx, S, 'FCV' + k, 332, y + 160, t, false, 12);
+    valve(ctx, S, 'FBV' + k, 332, y + 132, t, false, 8);
+    valve(ctx, S, 'AFV' + k, 230, y + 206, t, false, 8);
+  }
   const sv = first(num(S.turb?.sv), tag(S, 'turb.sv'));
-  valveWhen(ctx, Number.isFinite(sv) ? sv > 0.5 : undefined, 568, 300, false, 13);
-  valveWhen(ctx, Number.isFinite(tag(S, 'turb.gv')) ? tag(S, 'turb.gv') > 0.5 : undefined, 612, 300, false, 13);
-  valveWhen(ctx, Number.isFinite(tag(S, 'dump.pos')) ? tag(S, 'dump.pos') > 0.5 : undefined, 800, 470, false, 14);
-  for (const [k, y] of [[1, 420], [2, 830]]) {
-    valve(ctx, S, 'FWIV' + k, 282, y, t); valve(ctx, S, 'FCV' + k, 345, y, t, false, 13);
-    valve(ctx, S, 'FBV' + k, 345, k === 1 ? 386 : 796, t, false, 8);
-    text(ctx, 'ISOL', 282, y - 20, 14, C.dim, 'center');
-  }
-  for (const [id, x, y] of [['AFV1', 254, 660], ['AFV2', 300, 915]]) {
-    const v = first(tag(S, id + '.st'), ctl(S, id) > 1 ? 1 : ctl(S, id) <= 1 ? 0 : NaN);
-    bowtie(ctx, x, y, stColor(v, t), true, 9);
-  }
-  valve(ctx, S, 'HW_MU', 1300, 840, t, true);
-  heatx(ctx, 985, 720, 100, 34); heatx(ctx, 545, 720, 100, 34);
+  valveWhen(ctx, Number.isFinite(sv) ? sv > 0.5 : undefined, 542, 300, false, 13);
+  valveWhen(ctx, Number.isFinite(tag(S, 'turb.gv')) ? tag(S, 'turb.gv') > 0.5 : undefined, 586, 300, false, 13);
+  valveWhen(ctx, Number.isFinite(tag(S, 'dump.pos')) ? tag(S, 'dump.pos') > 0.5 : undefined, 800, 440, false, 14);
+  valve(ctx, S, 'HW_MU', 1300, 860, t, true);
+  heatx(ctx, 985, 690, 100, 34); heatx(ctx, 560, 690, 100, 34);
 
   // ---- numbers ----
-  for (const [k, y] of [[1, 214], [2, 626]]) {
-    readout(ctx, 161, y, 130, 'LEVEL NR', fmt(tag(S, `sg${k}.lvl`), 1), '%', 26);
-    readout(ctx, 161, y + 58, 130, 'PRESSURE', fmt(tag(S, `sg${k}.p`), 2), 'MPa', 24);
-    readout(ctx, 161, y + 114, 130, 'TEMP', fmt(tag(S, `SG${k}.t`), 0), '°C', 22);
+  for (const k of LOOPS) {
+    const y = SGY[k - 1];
+    readout(ctx, 95, y + 50, 100, 'LEVEL NR', fmt(tag(S, `sg${k}.lvl`), 1), '%', 20);
+    readout(ctx, 95, y + 97, 100, 'PRESSURE', fmt(tag(S, `sg${k}.p`), 2), 'MPa', 18);
+    readout(ctx, 95, y + 144, 100, 'TEMP', fmt(tag(S, `SG${k}.t`), 0), '°C', 18);
+    readout(ctx, 296, y + 64, 92, '', fmt(tag(S, `ms${k}.flow`), 0), 'kg/s', 16);
+    readout(ctx, 252, y + 100, 92, '', fmt(tag(S, `fw${k}.flow`), 0), 'kg/s', 16);
   }
-  readout(ctx, 222, 113, 76, '', fmt(tag(S, 'ms1.flow'), 0), 'kg/s', 16);
-  readout(ctx, 222, 529, 76, '', fmt(tag(S, 'ms2.flow'), 0), 'kg/s', 16);
-  readout(ctx, 340, 440, 90, '', fmt(tag(S, 'fw1.flow'), 0), 'kg/s', 16);
-  readout(ctx, 340, 850, 76, '', fmt(tag(S, 'fw2.flow'), 0), 'kg/s', 16);
-  readout(ctx, 190, 892, 112, 'AUX 1 kg/s', fmt(tag(S, 'af1.flow'), 1), '', 18);
-  readout(ctx, 190, 996, 112, 'AUX 2 kg/s', fmt(tag(S, 'af2.flow'), 1), '', 18);
-  readout(ctx, 590, 342, 100, 'HEADER', fmt(tag(S, 'SH.p'), 2), 'MPa');
-  readout(ctx, 590, 394, 100, '', fmt(tag(S, 'SH.t'), 0), '°C');
-  readout(ctx, 800, 488, 90, '', fmt(tag(S, 'dump.pos'), 0), '%', 20);
-  readout(ctx, 790, 120, 130, 'TURBINE rpm', fmt(rpm, 0), '', 34);
-  readout(ctx, 678, 340, 76, '', fmt(tag(S, 'TC.p'), 2), '', 18);
-  text(ctx, 'MPa', 678, 382, 14, C.dim, 'center');
-  readout(ctx, 990, 218, 100, '', fmt(tag(S, 'MSR.t'), 0), '°C', 18);
-  readout(ctx, 965, 318, 96, 'GOV VLV', fmt(tag(S, 'turb.gv'), 0), '%', 20);
-  readout(ctx, 1480, 372, 140, 'GENERATOR', fmt(tag(S, 'gen.mw'), 0), 'MW', 34);
-  readout(ctx, 1640, 372, 130, 'REACTIVE', fmt(tag(S, 'gen.mvar'), 0), 'MVAr');
-  readout(ctx, 1640, 426, 130, 'VOLTS', fmt(tag(S, 'gen.kv'), 1), 'kV');
-  readout(ctx, 1785, 372, 130, 'FREQUENCY', fmt(tag(S, 'gen.hz'), 2), 'Hz');
-  readout(ctx, 1018, 510, 110, 'VACUUM', fmt(tag(S, 'cond.p'), 1), 'kPa', 20);
-  text(ctx, 'abs', 1018, 562, 14, C.dim, 'center');
-  readout(ctx, 1210, 582, 116, '', fmt(tag(S, 'cond.lvl'), 0), '%', 24);
-  readout(ctx, 1450, 432, 124, 'CIRC FLOW', fmt(tag(S, 'cw.flow'), 0), 'kg/s', 18);
+  readout(ctx, 566, 344, 96, 'HEADER', fmt(tag(S, 'SH.p'), 2), 'MPa', 18);
+  readout(ctx, 566, 388, 96, '', fmt(tag(S, 'SH.t'), 0), '°C', 18);
+  readout(ctx, 800, 456, 90, '', fmt(tag(S, 'dump.pos'), 0), '%', 20);
+  readout(ctx, 724, 90, 140, 'TURBINE rpm', fmt(rpm, 0), '', 34);
+  readout(ctx, 652, 338, 66, '', fmt(tag(S, 'TC.p'), 2), '', 18);
+  text(ctx, 'MPa', 652, 376, 14, C.dim, 'center');
+  readout(ctx, 947, 66, 110, 'MSR TEMP', fmt(tag(S, 'MSR.t'), 0), '°C', 18);
+  readout(ctx, 1080, 66, 100, 'LPX MPa', fmt(tag(S, 'LPX.p'), 2), '', 18);
+  readout(ctx, 737, 342, 96, 'GOV VLV', fmt(tag(S, 'turb.gv'), 0), '%', 18);
+  readout(ctx, 1445, 372, 140, 'GENERATOR', fmt(tag(S, 'gen.mw'), 0), 'MW', 34);
+  readout(ctx, 1610, 372, 130, 'REACTIVE', fmt(tag(S, 'gen.mvar'), 0), 'MVAr');
+  readout(ctx, 1610, 426, 130, 'VOLTS', fmt(tag(S, 'gen.kv'), 1), 'kV');
+  readout(ctx, 1760, 372, 130, 'FREQUENCY', fmt(tag(S, 'gen.hz'), 2), 'Hz');
+  readout(ctx, 1018, 500, 110, 'VACUUM', fmt(tag(S, 'cond.p'), 1), 'kPa', 20);
+  text(ctx, 'abs', 1018, 552, 14, C.dim, 'center');
+  readout(ctx, 1210, 576, 116, '', fmt(tag(S, 'cond.lvl'), 0), '%', 24);
+  readout(ctx, 1450, 439, 130, 'CIRC FLOW', fmt(tag(S, 'cw.flow'), 0), 'kg/s', 18);
   readout(ctx, 1450, 580, 110, 'COND ΔT', fmt(tag(S, 'cw.dt'), 1), '°C', 18);
-  readout(ctx, 1060, 736, 110, '', fmt(tag(S, 'cd.flow'), 0), 'kg/s', 18);
-  readout(ctx, 860, 736, 90, '', fmt(tag(S, 'FPS.t'), 0), '°C', 18);
-  readout(ctx, 545, 746, 90, 'FEED', fmt(tag(S, 'fw.t'), 0), '°C', 20);
-  readout(ctx, 480, 612, 110, 'HDR PRESS', fmt(tag(S, 'fwh.p'), 2), 'MPa', 18);
-  readout(ctx, 672, 956, 80, '', fmt(tag(S, 'CST.lvl'), 0), '%', 22);
+  readout(ctx, 985, 712, 110, '', fmt(tag(S, 'cd.flow'), 0), 'kg/s', 18);
+  readout(ctx, 850, 712, 80, '', fmt(tag(S, 'FPS.t'), 0), '°C', 18);
+  readout(ctx, 560, 712, 90, 'FEED', fmt(tag(S, 'fw.t'), 0), '°C', 20);
+  readout(ctx, 565, 594, 120, 'HDR PRESS', fmt(tag(S, 'fwh.p'), 2), 'MPa', 18);
+  readout(ctx, 610, 976, 80, '', fmt(tag(S, 'CST.lvl'), 0), '%', 22);
   // summary table
-  const cols = [1672, 1822];
-  text(ctx, 'STEAM GENERATORS', 1396, 646, 20, '#fff');
-  text(ctx, 'SG 1', cols[0], 646, 20, C.cyan, 'center'); text(ctx, 'SG 2', cols[1], 646, 20, C.cyan, 'center');
-  [['LEVEL NR %', (k) => fmt(tag(S, `sg${k}.lvl`), 1)], ['PRESSURE MPa', (k) => fmt(tag(S, `sg${k}.p`), 2)], ['STEAM kg/s', (k) => fmt(tag(S, `ms${k}.flow`), 0)], ['FEED kg/s', (k) => fmt(tag(S, `fw${k}.flow`), 0)], ['MISMATCH kg/s', (k) => fmt(tag(S, `fw${k}.flow`) - tag(S, `ms${k}.flow`), 0)], ['AUX FEED kg/s', (k) => fmt(tag(S, `af${k}.flow`), 1)]]
+  const cols = [1612, 1690, 1768, 1846];
+  text(ctx, 'STEAM GENERATORS', 1392, 660, 18, '#fff');
+  for (const k of LOOPS) text(ctx, `SG ${k}`, cols[k - 1], 660, 18, C.cyan, 'center');
+  [['LEVEL NR %', (k) => fmt(tag(S, `sg${k}.lvl`), 1)], ['PRESS MPa', (k) => fmt(tag(S, `sg${k}.p`), 2)], ['STEAM kg/s', (k) => fmt(tag(S, `ms${k}.flow`), 0)], ['FEED kg/s', (k) => fmt(tag(S, `fw${k}.flow`), 0)], ['MISMATCH kg/s', (k) => fmt(tag(S, `fw${k}.flow`) - tag(S, `ms${k}.flow`), 0)], ['AUX FEED kg/s', (k) => fmt(tag(S, `af${k}.flow`), 1)]]
     .forEach(([label, f], i) => {
-      const y = 692 + i * 46;
-      text(ctx, label, 1396, y, 20, C.dim);
-      for (const k of [1, 2]) readout(ctx, cols[k - 1], y - 19, 136, '', f(k), '', 30);
+      const y = 704 + i * 46;
+      text(ctx, label, 1392, y, 18, C.dim);
+      for (const k of LOOPS) readout(ctx, cols[k - 1], y - 17, 72, '', f(k), '', 24);
     });
   [['FEED TEMP °C', fmt(tag(S, 'fw.t'), 0)], ['COND ABS kPa', fmt(tag(S, 'cond.p'), 1)], ['HOTWELL %', fmt(tag(S, 'cond.lvl'), 0)]]
-    .forEach(([label, v], i) => { const x = 1462 + i * 178; readout(ctx, x, 976, 158, label, v, '', 34); });
-  legend(ctx, 740, 1040);
-  if (tag(S, 'turb.trip') === 1 || S.alarms?.A_TT === 1 || S.alarms?.A_TT === 2) { rect(ctx, 760, 62, 200, 30, flash(t) ? C.red : '#6d1712'); text(ctx, 'TURBINE TRIP', 860, 78, 20, '#fff', 'center'); }
+    .forEach(([label, v], i) => { const x = 1462 + i * 178; readout(ctx, x, 982, 158, label, v, '', 34); });
+  legend(ctx, 760, 1040);
+  if (tag(S, 'turb.trip') === 1 || S.alarms?.A_TT === 1 || S.alarms?.A_TT === 2) { rect(ctx, 1340, 62, 200, 30, flash(t) ? C.red : '#6d1712'); text(ctx, 'TURBINE TRIP', 1440, 78, 20, '#fff', 'center'); }
 }
 
 // ---------- COOLING WATER ----------
+const CWPY = [96, 148, 200, 252], CCPY = [424, 462, 500, 538], SWPY = [628, 664, 700, 736];
+const swQ = J('SWO', 'sw.flow'), ccwQ = J('CCR', 'ccw.flow');
+const ccs = { wet: (S) => fluid(S, 'CCS').lvl > 0.05, temp: (S) => tag(S, 'CCS.t') };
 const CO_PIPES = [
-  P(null, [[60, 230], [152, 230]], { d: 24, z: 2, q: cwQ, nom: 30000, key: 'i1', wet: () => true, temp: (S) => first(tag(S, 'CWI.t'), 18) }),
-  P(null, [[100, 230], [100, 310], [152, 310]], { d: 24, z: 2, q: J('CWP2', (S) => (open(S, 'CWP2') ? cwQ(S) / 2 : 0)), nom: 30000, wet: () => true, temp: () => 18 }),
-  P('CWI', [[198, 230], [430, 230]], { d: 30, z: 3, q: cwQ, nom: 30000 }),
-  P('CWI', [[198, 310], [260, 310], [260, 230]], { d: 30, z: 2, q: (S) => (open(S, 'CWP2') ? cwQ(S) / 2 : 0), nom: 30000 }),
-  P('CWO', [[610, 150], [990, 150]], { d: 30, z: 2, q: cwQ, nom: 30000 }),
+  P(null, [[76, CWPY[0]], [76, CWPY[3]]], { d: 20, z: 1, q: cwQ, nom: 55000, wet: () => true, temp: (S) => first(tag(S, 'sea.t'), 18) }),
+  ...CWPY.map((y, i) => P(null, [[76, y], [138, y]], { d: 14, z: 2, q: J('CWP' + (i + 1)), nom: 14000, wet: () => true, temp: (S) => first(tag(S, 'sea.t'), 18) })),
+  ...CWPY.map((y, i) => P('CWI', [[172, y], [240, y]], { d: 14, z: 2, q: J('CWP' + (i + 1)), nom: 14000 })),
+  P('CWI', [[240, CWPY[0]], [240, CWPY[3]]], { d: 22, z: 2, q: cwQ, nom: 55000 }),
+  P('CWI', [[240, 174], [432, 174]], { d: 30, z: 3, q: cwQ, nom: 55000 }),
+  P('CWO', [[608, 130], [990, 130]], { d: 30, z: 2, q: cwQ, nom: 55000 }),
   // service water
-  P('SWD', [[60, 660], [152, 660]], { d: 16, z: 2, q: (S) => tag(S, 'sw.flow'), nom: 1000 }),
-  P('SWD', [[100, 660], [100, 720], [152, 720]], { d: 16, z: 2, q: (S) => (open(S, 'SWP2') ? tag(S, 'sw.flow') / 2 : 0), nom: 1000 }),
-  P('SWD', [[184, 660], [800, 660], [800, 580]], { d: 16, z: 3, q: (S) => tag(S, 'sw.flow'), nom: 1000 }),
-  P('SWD', [[184, 720], [230, 720], [230, 660]], { d: 16, z: 2, q: (S) => (open(S, 'SWP2') ? tag(S, 'sw.flow') / 2 : 0), nom: 1000 }),
-  P('SWD', [[800, 520], [800, 470], [990, 470]], { d: 16, z: 2, q: (S) => tag(S, 'sw.flow'), nom: 1000 }),
+  P('SWD', [[76, SWPY[0]], [76, SWPY[3]]], { d: 14, z: 1, q: swQ, nom: 2400 }),
+  ...SWPY.map((y, i) => P('SWD', [[76, y], [136, y]], { d: 10, z: 2, q: J('SWP' + (i + 1)), nom: 1100 })),
+  ...SWPY.map((y, i) => P('SWD', [[164, y], [224, y]], { d: 10, z: 2, q: J('SWP' + (i + 1)), nom: 1100 })),
+  P('SWD', [[224, SWPY[0]], [224, SWPY[3]]], { d: 14, z: 2, q: swQ, nom: 2400 }),
+  P('SWD', [[224, 682], [800, 682], [800, 550]], { d: 16, z: 3, q: swQ, nom: 2400 }),
+  P('SWD', [[800, 490], [800, 450], [990, 450]], { d: 16, z: 2, q: swQ, nom: 2400 }),
   // component cooling loop: surge/return -> pumps -> HX -> supply -> loads -> return
-  P('CCS', [[560, 430], [120, 430], [120, 500], [172, 500]], { d: 16, z: 3, q: (S) => tag(S, 'ccw.flow'), nom: 600 }),
-  P('CCS', [[140, 500], [140, 560], [172, 560]], { d: 16, z: 3, q: (S) => (open(S, 'CCP2') ? tag(S, 'ccw.flow') / 2 : 0), nom: 600 }),
-  P('CCD', [[204, 500], [770, 500]], { d: 16, z: 3, q: (S) => tag(S, 'ccw.flow'), nom: 600 }),
-  P('CCD', [[204, 560], [260, 560], [260, 500]], { d: 16, z: 2, q: (S) => (open(S, 'CCP2') ? tag(S, 'ccw.flow') / 2 : 0), nom: 600 }),
-  P('CCD', [[830, 550], [860, 550], [860, 350], [560, 350]], { d: 16, z: 3, q: (S) => tag(S, 'ccw.flow'), nom: 600 }),
-  P('CCS', [[560, 350], [560, 430]], { d: 16, z: 3, q: (S) => tag(S, 'ccw.flow'), nom: 600 }),
-  P('CCS', [[330, 392], [330, 430]], { d: 10, z: 1 }),
+  P(null, [[560, 396], [96, 396], [96, CCPY[3]]], { d: 14, z: 3, q: ccwQ, nom: 1050, ...ccs }),
+  ...CCPY.map((y, i) => P(null, [[96, y], [146, y]], { d: 10, z: 3, q: J('CCP' + (i + 1)), nom: 520, ...ccs })),
+  ...CCPY.map((y, i) => P('CCD', [[174, y], [224, y]], { d: 10, z: 3, q: J('CCP' + (i + 1)), nom: 520 })),
+  P('CCD', [[224, CCPY[3]], [224, CCPY[0]]], { d: 14, z: 3, q: ccwQ, nom: 1050 }),
+  P('CCD', [[224, 480], [770, 480]], { d: 16, z: 4, q: ccwQ, nom: 1050 }),
+  P('CCD', [[832, 520], [880, 520], [880, 348], [560, 348]], { d: 16, z: 3, q: ccwQ, nom: 1050 }),
+  P(null, [[560, 348], [560, 396]], { d: 16, z: 3, q: ccwQ, nom: 1050, ...ccs }),
+  P(null, [[312, 376], [312, 396]], { d: 10, z: 1, ...ccs }),
 ];
 const CO_VESSELS = [
-  { n: 'COND', x: 430, y: 110, w: 180, h: 180, rt: 4, rb: 16 },
-  { n: 'CCS', x: 296, y: 302, w: 68, h: 90, rt: 20, rb: 4, f: (S) => ({ ...fluid(S, 'CCS'), lvl: clamp(first(tag(S, 'ccw.lvl'), tag(S, 'CCS.lvl'), 0) / 100, 0, 1) }) },
+  { n: 'COND', x: 432, y: 86, w: 176, h: 180, rt: 4, rb: 16 },
+  { n: 'CCS', x: 278, y: 296, w: 68, h: 82, rt: 20, rb: 4, f: (S) => ({ ...fluid(S, 'CCS'), lvl: clamp(first(tag(S, 'ccw.lvl'), tag(S, 'CCS.lvl'), 0) / 100, 0, 1) }) },
 ];
 function coolLabels(ctx) {
-  text(ctx, 'CIRCULATING WATER', 20, 68, 20, '#fff'); text(ctx, 'INTAKE', 40, 200, 15, C.dim);
-  text(ctx, 'CIRC PUMPS', 175, 268, 15, C.dim, 'center'); text(ctx, 'CONDENSER', 520, 92, 17, C.text, 'center');
-  text(ctx, 'OUTFALL', 988, 118, 15, C.dim, 'right'); text(ctx, 'WATERBOX VENT', 345, 160, 15, C.dim, 'center');
-  text(ctx, 'COMPONENT COOLING', 20, 376, 20, '#fff'); text(ctx, 'SURGE TANK', 374, 312, 15, C.text);
-  text(ctx, 'CCW PUMPS', 188, 532, 15, C.dim, 'center');
-  text(ctx, 'PLANT LOADS', 712, 326, 15, C.text, 'center');
-  text(ctx, 'RCP SEALS/OIL · LETDOWN · RHR', 712, 374, 15, C.dim, 'center');
-  text(ctx, 'SERVICE WATER', 20, 622, 20, '#fff'); text(ctx, 'SW PUMPS', 168, 752, 15, C.dim, 'center');
-  text(ctx, 'RETURN', 988, 444, 15, C.dim, 'right');
+  text(ctx, 'CIRCULATING WATER', 20, 60, 18, '#fff'); text(ctx, 'INTAKE', 58, 174, 14, C.dim, 'right');
+  CWPY.forEach((y, i) => text(ctx, String(i + 1), 182, y - 16, 14, C.text, 'center'));
+  text(ctx, 'CIRC PUMPS', 155, 282, 14, C.dim, 'center'); text(ctx, 'CONDENSER', 520, 70, 17, C.text, 'center');
+  text(ctx, 'OUTFALL', 988, 100, 15, C.dim, 'right'); text(ctx, 'WATERBOX VENT', 346, 116, 14, C.dim, 'center');
+  text(ctx, 'COMPONENT COOLING', 20, 324, 18, '#fff'); text(ctx, 'SURGE TANK', 354, 306, 14, C.text);
+  text(ctx, 'CCW PUMPS', 160, 564, 14, C.dim, 'center');
+  text(ctx, 'PLANT LOADS', 712, 324, 15, C.text, 'center');
+  text(ctx, 'RCP SEALS/OIL · LETDOWN · RHR', 712, 372, 14, C.dim, 'center');
+  text(ctx, 'SERVICE WATER', 20, 596, 18, '#fff'); text(ctx, 'SW PUMPS', 150, 758, 14, C.dim, 'center');
+  text(ctx, 'RETURN', 988, 424, 15, C.dim, 'right');
+  text(ctx, 'CCW HEAT EXCH', 696, 540, 15, C.text, 'center');
 }
 function drawCooling(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'COOLING WATER SYSTEMS', 22);
   for (const v of CO_VESSELS) vessel(ctx, S, v);
   drawPipes(ctx, S, CO_PIPES, t);
-  for (const y of [150, 175, 200, 225]) line(ctx, [[445, y], [595, y]], 'rgba(220,232,245,0.4)', 2);
-  heatx(ctx, 800, 550, 64, 60);
+  for (const y of [132, 156, 196, 220]) line(ctx, [[446, y], [594, y]], 'rgba(220,232,245,0.4)', 2);
+  heatx(ctx, 800, 520, 64, 60);
   coolLabels(ctx);
-  text(ctx, 'CCW HEAT EXCH', 724, 582, 15, C.text, 'center');
-  for (const [id, x, y] of [['CWP1', 175, 230], ['CWP2', 175, 310]]) pump(ctx, S, id, x, y, 24, 'r', t);
-  for (const [id, x, y] of [['CCP1', 188, 500], ['CCP2', 188, 560], ['SWP1', 168, 660], ['SWP2', 168, 720]]) pump(ctx, S, id, x, y, 18, 'r', t);
-  text(ctx, '1', 212, 206, 16, C.text, 'center'); text(ctx, '2', 212, 338, 16, C.text, 'center');
-  valve(ctx, S, 'CW_VENT', 345, 190, t, true); line(ctx, [[345, 201], [345, 214]], C.wall, 3);
-  valve(ctx, S, 'CCW_MU', 330, 414, t, true, 9);
-  readout(ctx, 340, 66, 140, 'CIRC FLOW', fmt(tag(S, 'cw.flow'), 0), 'kg/s', 22);
-  readout(ctx, 330, 254, 110, 'WATERBOX', fmt(tag(S, 'CWI.lvl'), 0), '%', 22);
-  readout(ctx, 712, 176, 110, 'OUTLET', fmt(tag(S, 'CWO.t'), 1), '°C', 22);
-  readout(ctx, 852, 176, 110, 'COND ΔT', fmt(tag(S, 'cw.dt'), 1), '°C', 22);
-  readout(ctx, 520, 240, 130, 'COND PRESS', fmt(tag(S, 'cond.p'), 1), 'kPa', 22);
-  readout(ctx, 444, 326, 110, 'LEVEL', fmt(tag(S, 'ccw.lvl'), 0), '%', 22);
-  readout(ctx, 410, 516, 120, 'CCW FLOW', fmt(tag(S, 'ccw.flow'), 0), 'kg/s', 22);
-  readout(ctx, 560, 516, 130, 'CCW SUPPLY', fmt(tag(S, 'ccw.t'), 1), '°C', 22);
-  readout(ctx, 700, 392, 110, 'RETURN', fmt(tag(S, 'CCS.t'), 1), '°C', 22);
-  readout(ctx, 410, 682, 130, 'SERVICE FLOW', fmt(tag(S, 'sw.flow'), 0), 'kg/s', 22);
-  readout(ctx, 560, 682, 110, 'SW TEMP', fmt(tag(S, 'SWD.t'), 1), '°C', 22);
+  CWPY.forEach((y, i) => pump(ctx, S, 'CWP' + (i + 1), 155, y, 19, 'r', t));
+  CCPY.forEach((y, i) => { pump(ctx, S, 'CCP' + (i + 1), 160, y, 15, 'r', t); text(ctx, String(i + 1), 185, y - 13, 14, C.text, 'center'); });
+  SWPY.forEach((y, i) => { pump(ctx, S, 'SWP' + (i + 1), 150, y, 15, 'r', t); text(ctx, String(i + 1), 175, y - 13, 14, C.text, 'center'); });
+  valve(ctx, S, 'CW_VENT', 346, 140, t, true); line(ctx, [[346, 151], [346, 160]], C.wall, 3);
+  valve(ctx, S, 'CCW_MU', 312, 388, t, true, 8);
+  readout(ctx, 346, 56, 140, 'CIRC FLOW', fmt(tag(S, 'cw.flow'), 0), 'kg/s', 22);
+  readout(ctx, 330, 208, 110, 'WATERBOX', fmt(tag(S, 'CWI.lvl'), 0), '%', 22);
+  readout(ctx, 712, 156, 110, 'OUTLET', fmt(tag(S, 'CWO.t'), 1), '°C', 22);
+  readout(ctx, 852, 156, 110, 'COND ΔT', fmt(tag(S, 'cw.dt'), 1), '°C', 22);
+  readout(ctx, 520, 232, 130, 'COND PRESS', fmt(tag(S, 'cond.p'), 1), 'kPa', 22);
+  readout(ctx, 712, 210, 110, 'SEA TEMP', fmt(tag(S, 'sea.t'), 1), '°C', 22);
+  readout(ctx, 430, 322, 110, 'LEVEL', fmt(tag(S, 'ccw.lvl'), 0), '%', 22);
+  readout(ctx, 410, 502, 130, 'CCW FLOW', fmt(tag(S, 'ccw.flow'), 0), 'kg/s', 22);
+  readout(ctx, 560, 502, 130, 'CCW SUPPLY', fmt(tag(S, 'ccw.t'), 1), '°C', 22);
+  readout(ctx, 712, 398, 110, 'RETURN', fmt(tag(S, 'CCS.t'), 1), '°C', 22);
+  readout(ctx, 410, 700, 130, 'SERVICE FLOW', fmt(tag(S, 'sw.flow'), 0), 'kg/s', 22);
+  readout(ctx, 560, 700, 110, 'SW TEMP', fmt(tag(S, 'SWD.t'), 1), '°C', 22);
 }
 
 // ---------- CORE maps ----------
@@ -776,10 +774,11 @@ function coreXY(S, i) {
   const p = S.core?.asmXY?.[i];
   return p ? [p[0], p[1]] : null;
 }
-const FALLBACK_XY = (() => { // 121-assembly pattern on 13x13 if the model has none
-  const w = [5, 7, 9, 11, 11, 13, 13, 13, 11, 11, 9, 7, 5], out = [];
-  w.forEach((n, r) => { for (let c = 0; c < n; c++) out.push([(13 - n) / 2 + c, r]); });
-  return out.slice(0, 121);
+const NASM = 241, NROD = 89;
+const FALLBACK_XY = (() => { // 241-assembly pattern on 17x17 if the model has none
+  const w = [7, 11, 13, 15, 15, 17, 17, 17, 17, 17, 17, 17, 15, 15, 13, 11, 7], out = [];
+  w.forEach((n, r) => { for (let c = 0; c < n; c++) out.push([(17 - n) / 2 + c, r]); });
+  return out;
 })();
 const ramp = (v) => { // relative power 0..1.6
   const s = [[0, 25, 40, 110], [0.5, 20, 110, 170], [0.85, 30, 140, 70], [1.1, 185, 165, 20], [1.35, 225, 100, 20], [1.6, 210, 35, 30]];
@@ -799,13 +798,13 @@ function xeTrend(S) {
 function drawCore(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'CORE MONITOR', 22);
-  const core = S.core ?? {}, x0 = 14, y0 = 82, cell = 48;
+  const core = S.core ?? {}, x0 = 14, y0 = 76, cell = 37;
   text(ctx, 'ASSEMBLY RELATIVE POWER', x0, 62, 17, '#fff');
-  for (let i = 0; i < 121; i++) {
+  for (let i = 0; i < NASM; i++) {
     const [c, r] = coreXY(S, i) ?? FALLBACK_XY[i];
     const v = num(core.asm?.[i]), x = x0 + c * cell, y = y0 + r * cell;
     rect(ctx, x + 1, y + 1, cell - 2, cell - 2, Number.isFinite(v) ? ramp(v) : '#141b24');
-    text(ctx, fmt(v, 2), x + cell / 2, y + cell / 2 + 1, 17, '#fff', 'center');
+    text(ctx, fmt(v, 2), x + cell / 2, y + cell / 2 + 1, 14, '#fff', 'center');
   }
   for (let i = 0; i <= 32; i++) rect(ctx, x0 + i * 12, 722, 12, 14, ramp((i / 32) * 1.6));
   for (const v of [0, 0.5, 1, 1.5]) text(ctx, v.toFixed(1), x0 + (v / 1.6) * 396, 750, 15, C.dim, 'center');
@@ -842,10 +841,10 @@ function drawCore(ctx, S, t) {
   });
   // quadrant powers
   text(ctx, 'EXCORE QUADRANTS %', 660, 516, 15, C.dim);
-  for (let q = 0; q < 4; q++) readout(ctx, 704 + (q % 2) * 94, 532 + Math.floor(q / 2) * 42, 88, '', fmt(num(core.quad?.[q]), 1), '', 22);
+  for (let q = 0; q < 4; q++) readout(ctx, 700 + (q % 2) * 90, 532 + Math.floor(q / 2) * 42, 84, '', fmt(num(core.quad?.[q]), 1), '', 22);
   const failed = num(core.failed), melted = num(core.melted);
-  text(ctx, 'FAILED', 704, 634, 15, C.dim, 'center'); readout(ctx, 704, 648, 88, '', fmt(failed * 100, 2), '%', 20, failed > 0.001 ? C.red : C.val);
-  text(ctx, 'MELTED', 798, 634, 15, C.dim, 'center'); readout(ctx, 798, 648, 88, '', fmt(melted * 100, 2), '%', 20, melted > 0 ? C.red : C.val);
+  text(ctx, 'FAILED', 700, 634, 15, C.dim, 'center'); readout(ctx, 700, 648, 84, '', fmt(failed * 100, 2), '%', 20, failed > 0.001 ? C.red : C.val);
+  text(ctx, 'MELTED', 790, 634, 15, C.dim, 'center'); readout(ctx, 790, 648, 84, '', fmt(melted * 100, 2), '%', 20, melted > 0 ? C.red : C.val);
 }
 
 // ---------- ROD POSITIONS ----------
@@ -853,13 +852,13 @@ const BANKS = ['SA', 'SB', 'CA', 'CB', 'CC', 'CD'];
 function drawRods(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'ROD POSITION INDICATION', 22);
-  const core = S.core ?? {}, x0 = 14, y0 = 62, cell = 50;
-  for (let i = 0; i < 121; i++) {
+  const core = S.core ?? {}, x0 = 14, y0 = 56, cell = 39;
+  for (let i = 0; i < NASM; i++) {
     const [c, r] = coreXY(S, i) ?? FALLBACK_XY[i];
     rect(ctx, x0 + c * cell + 1, y0 + r * cell + 1, cell - 2, cell - 2, '#0f151d', '#222c37');
   }
   let nStuck = 0, nDrop = 0;
-  for (let i = 0; i < 33; i++) {
+  for (let i = 0; i < NROD; i++) {
     const rod = core.rods?.[i];
     if (!rod) continue;
     const [c, r] = coreXY(S, rod.asm) ?? FALLBACK_XY[rod.asm] ?? [0, 0];
@@ -871,10 +870,10 @@ function drawRods(ctx, S, t) {
     const h = clamp(nz(pos) / 228, 0, 1) * (cell - 4);
     rect(ctx, x + 2, y + cell - 2 - h, cell - 4, h, '#1d4670');
     rect(ctx, x + 2, y + 2, cell - 4, cell - 4, null, bad ? (flash(t) ? C.amber : '#6a4a00') : '#6f8296', bad ? 4 : 1.5);
-    text(ctx, rod.dropped ? 'DRP' : rod.stuck ? 'STK' : String(rod.bank ?? '?'), x + cell / 2, y + 14, 15, bad ? C.amber : C.dim, 'center');
-    text(ctx, fmt(pos, 0), x + cell / 2, y + 33, 18, bad ? C.amber : '#fff', 'center');
+    text(ctx, rod.dropped ? 'DRP' : rod.stuck ? 'STK' : String(rod.bank ?? '?'), x + cell / 2, y + 12, 14, bad ? C.amber : C.dim, 'center');
+    text(ctx, fmt(pos, 0), x + cell / 2, y + 28, 16, bad ? C.amber : '#fff', 'center');
   }
-  if (!core.rods) text(ctx, 'NO ROD DATA', x0 + 325, y0 + 325, 24, C.dim, 'center');
+  if (!core.rods) text(ctx, 'NO ROD DATA', x0 + 331, y0 + 331, 24, C.dim, 'center');
   // bank bars
   const bx = 690, by = 110, bh = 500;
   text(ctx, 'BANK DEMAND  (steps)', bx, 70, 18, '#fff');
@@ -890,7 +889,7 @@ function drawRods(ctx, S, t) {
   const mv = ctl(S, 'ROD_MOVE');
   text(ctx, `MOTION  ${mv === 0 ? 'IN' : mv === 2 ? 'OUT' : 'HOLD'}`, bx, 704, 20, mv === 1 || !Number.isFinite(mv) ? C.text : C.yellow);
   text(ctx, `DROPPED ${nDrop}   STUCK ${nStuck}`, bx, 734, 20, nDrop || nStuck ? C.amber : C.dim);
-  if (tag(S, 'rps.trip') === 1) { rect(ctx, 14, 720, 200, 34, flash(t, 1.5) ? C.red : '#6d1712'); text(ctx, 'REACTOR TRIP', 114, 738, 20, '#fff', 'center'); }
+  if (tag(S, 'rps.trip') === 1) { rect(ctx, 14, 728, 200, 34, flash(t, 1.5) ? C.red : '#6d1712'); text(ctx, 'REACTOR TRIP', 114, 746, 20, '#fff', 'center'); }
 }
 
 // ---------- NUCLEAR INSTRUMENTS ----------
@@ -975,13 +974,13 @@ function pzrStatic(g) {
   curve(psat, 100, 357, C.cyan, 3);
   curve((T) => psat(T + 22), 80, 340, C.yellow, 2, [8, 6]);
   curve(pLimit, 0, 140, C.red, 3);
-  line(g, [[PT.x, ptY(16.4)], [PT.x + PT.w, ptY(16.4)]], '#7a2a25', 2);
+  line(g, [[PT.x, ptY(16.55)], [PT.x + PT.w, ptY(16.55)]], '#7a2a25', 2);
   text(g, 'SATURATION', ptX(300), ptY(5.6), 16, C.cyan);
   text(g, '22 °C SUBCOOL', ptX(170), ptY(4.4), 16, C.yellow);
   text(g, 'VESSEL LIMIT', ptX(46), ptY(15), 16, C.red);
   text(g, 'HIGH PRESS TRIP', ptX(150), ptY(16.95), 16, '#d0605a');
   // normal operating box
-  rect(g, ptX(285), ptY(15.7), ptX(312) - ptX(285), ptY(15.3) - ptY(15.7), 'rgba(47,196,94,0.25)', C.green, 2);
+  rect(g, ptX(303), ptY(15.7), ptX(314) - ptX(303), ptY(15.3) - ptY(15.7), 'rgba(47,196,94,0.25)', C.green, 2);
 }
 function drawPzr(ctx, S, t) {
   layer(ctx, 'pzr0', 1024, 768, pzrStatic);
@@ -1005,7 +1004,7 @@ function drawPzr(ctx, S, t) {
   const sc = first(tag(S, 'subcool'), tsat(p) - T);
   readout(ctx, 826, 58, 170, 'PRESSURE', fmt(p, 2), 'MPa', 30);
   readout(ctx, 826, 118, 170, 'T AVERAGE', fmt(T, 1), '°C', 30);
-  readout(ctx, 826, 178, 170, 'SUBCOOLING', fmt(sc, 1), '°C', 30, sc < 15 ? C.red : sc < 22 ? C.amber : C.val);
+  readout(ctx, 826, 178, 170, 'SUBCOOLING', fmt(sc, 1), '°C', 30, sc < 9 ? C.red : sc < 12 ? C.amber : C.val);
   readout(ctx, 826, 238, 170, 'SAT TEMP', fmt(tsat(p), 0), '°C', 30);
   readout(ctx, 826, 298, 170, 'HEATUP RATE', fmt(tag(S, 'heatrate'), 0), '°C/h', 30, Math.abs(tag(S, 'heatrate')) > 28 ? C.amber : C.val);
   // level bar
@@ -1029,7 +1028,8 @@ const SEV = { G: C.green, Y: C.yellow, O: C.orange, R: C.red };
 // each function: list of [question, failed(S), severity, reason]; first failing question wins
 const lt = (a, b) => Number.isFinite(a) && a < b;
 const gt = (a, b) => Number.isFinite(a) && a > b;
-const bothSG = (S) => [tag(S, 'sg1.lvl'), tag(S, 'sg2.lvl')];
+const sgs = (S, k) => [1, 2, 3, 4].map((i) => tag(S, `sg${i}.${k}`));
+const afTotal = (S) => sgs(S, 'lvl').reduce((a, _, i) => a + nz(tag(S, `af${i + 1}.flow`)), 0);
 export const CSF = [
   ['SUBCRITICALITY', ['nis.pr'], [
     ['PWR < 5% AFTER TRIP', (S) => tag(S, 'rps.trip') === 1 && gt(tag(S, 'nis.pr'), 5), 'R', 'TRIPPED BUT STILL AT POWER'],
@@ -1039,15 +1039,15 @@ export const CSF = [
   ['CORE COOLING', ['subcool'], [
     ['CORE EXIT < 650 °C', (S) => gt(num(S.core?.cet), 650), 'R', 'INADEQUATE CORE COOLING'],
     ['CORE EXIT < 370 °C', (S) => gt(num(S.core?.cet), 370), 'O', 'DEGRADED CORE COOLING'],
-    ['SUBCOOLING > 15 °C', (S) => lt(tag(S, 'subcool'), 15) && (gt(tag(S, 'tavg'), 100) || lt(tag(S, 'subcool'), 0)), 'Y', 'LOW SUBCOOLING'],
+    ['SUBCOOLING > 9 °C', (S) => lt(tag(S, 'subcool'), 9) && (gt(tag(S, 'tavg'), 100) || lt(tag(S, 'subcool'), 0)), 'Y', 'LOW SUBCOOLING'],
   ]],
-  ['HEAT SINK', ['sg1.lvl', 'sg2.lvl'], [
-    ['SG LVL OR AFW OK', (S) => gt(tag(S, 'tavg'), 177) && bothSG(S).every((v) => lt(v, 10)) && nz(tag(S, 'af1.flow')) + nz(tag(S, 'af2.flow')) < 25, 'R', 'NO SECONDARY HEAT SINK'],
-    ['SG PRESS < 8.2 MPa', (S) => gt(tag(S, 'sg1.p'), 8.2) || gt(tag(S, 'sg2.p'), 8.2), 'Y', 'SG OVERPRESSURE'],
-    ['BOTH SG LVL > 20%', (S) => gt(tag(S, 'tavg'), 177) && bothSG(S).some((v) => lt(v, 20)), 'Y', 'LOW SG LEVEL'],
+  ['HEAT SINK', ['sg1.lvl', 'sg2.lvl', 'sg3.lvl', 'sg4.lvl'], [
+    ['SG LVL OR AFW OK', (S) => gt(tag(S, 'tavg'), 177) && sgs(S, 'lvl').every((v) => lt(v, 10)) && afTotal(S) < 50, 'R', 'NO SECONDARY HEAT SINK'],
+    ['SG PRESS < 9.9 MPa', (S) => sgs(S, 'p').some((v) => gt(v, 9.9)), 'Y', 'SG OVERPRESSURE'],
+    ['ALL SG LVL > 20%', (S) => gt(tag(S, 'tavg'), 177) && sgs(S, 'lvl').some((v) => lt(v, 20)), 'Y', 'LOW SG LEVEL'],
   ]],
   ['RCS INTEGRITY', ['pzr.p'], [
-    ['BELOW VESSEL LIMIT', (S) => gt(tag(S, 'pzr.p'), pLimit(tag(S, 'tc1'))) && lt(tag(S, 'tc1'), 150), 'R', 'PRESSURIZED THERMAL SHOCK'],
+    ['BELOW VESSEL LIMIT', (S) => [1, 2, 3, 4].map((k) => tag(S, 'tc' + k)).some((T) => gt(tag(S, 'pzr.p'), pLimit(T)) && lt(T, 150)), 'R', 'PRESSURIZED THERMAL SHOCK'],
     ['COOLDOWN < 55 °C/h', (S) => lt(tag(S, 'heatrate'), -55), 'O', 'EXCESSIVE COOLDOWN'],
     ['PRESSURE < 16.4 MPa', (S) => gt(tag(S, 'pzr.p'), 16.4), 'Y', 'HIGH RCS PRESSURE'],
   ]],
@@ -1112,13 +1112,13 @@ function drawTurbine(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'TURBINE SUPERVISORY', 22);
   const rpm = tag(S, 'turb.rpm'), vib = tag(S, 'turb.vib');
-  dial(ctx, 160, 210, 140, rpm, 0, 2200, 'SPEED', 'rpm');
+  dial(ctx, 160, 210, 140, rpm, 0, 1800, 'SPEED', 'rpm');
   // vibration vs speed
   const gx = 374, gy = 82, gw = 336, gh = 270;
   text(ctx, 'VIBRATION µm vs SPEED', 330, 62, 17, '#fff');
   gridBox(ctx, gx, gy, gw, gh, 4, 5);
-  const X = (r) => gx + clamp(r / 2000, 0, 1) * gw, Y = (v) => gy + gh - clamp(v / 250, 0, 1) * gh;
-  for (const v of [0, 500, 1000, 1500, 2000]) text(ctx, String(v), X(v), gy + gh + 14, 15, C.dim, 'center');
+  const X = (r) => gx + clamp(r / 1800, 0, 1) * gw, Y = (v) => gy + gh - clamp(v / 250, 0, 1) * gh;
+  for (const v of [0, 450, 900, 1350, 1800]) text(ctx, String(v), X(v), gy + gh + 14, 15, C.dim, 'center');
   for (const v of [0, 50, 100, 150, 200, 250]) text(ctx, String(v), gx - 7, Y(v), 15, C.dim, 'right');
   line(ctx, [[gx, Y(125)], [gx + gw, Y(125)]], '#8a6a10', 2);
   line(ctx, [[gx, Y(200)], [gx + gw, Y(200)]], '#8a2a22', 2);
@@ -1144,10 +1144,10 @@ function drawTurbine(ctx, S, t) {
   text(ctx, bk === 1 ? 'GEN BKR CLOSED' : 'GEN BKR OPEN', sx, 352, 18, '#000', 'center');
   // row of dials
   dial(ctx, 100, 480, 82, tag(S, 'cond.p'), 0, 110, 'VACUUM', 'kPa', 1);
-  dial(ctx, 306, 480, 82, tag(S, 'gen.mw'), 0, 800, 'LOAD', 'MW');
+  dial(ctx, 306, 480, 82, tag(S, 'gen.mw'), 0, 2000, 'LOAD', 'MW');
   dial(ctx, 512, 480, 82, tag(S, 'turb.gv'), 0, 100, 'GOVERNOR', '%');
-  dial(ctx, 718, 480, 82, tag(S, 'gen.hz'), 55, 65, 'FREQUENCY', 'Hz', 2);
-  dial(ctx, 924, 480, 82, tag(S, 'gen.kv'), 0, 26, 'GEN VOLTS', 'kV', 1);
+  dial(ctx, 718, 480, 82, tag(S, 'gen.hz'), 45, 55, 'FREQUENCY', 'Hz', 2);
+  dial(ctx, 924, 480, 82, tag(S, 'gen.kv'), 0, 30, 'GEN VOLTS', 'kV', 1);
   const cells = [
     ['VIBRATION', vib, 0, 'µm', vib > 125], ['BEARING', tag(S, 'turb.brgt'), 0, '°C', tag(S, 'turb.brgt') > 95], ['LUBE OIL', tag(S, 'turb.oilp'), 2, 'bar', tag(S, 'turb.oilp') < 1 && rpm > 60],
     ['ECCENTRICITY', tag(S, 'turb.ecc'), 0, 'µm', tag(S, 'turb.ecc') > 50], ['ROTOR-CASE ΔT', tag(S, 'turb.diffx'), 0, '°C', tag(S, 'turb.diffx') > 70 || tag(S, 'turb.diffx') < -50], ['STATOR', tag(S, 'gen.temp'), 0, '°C', tag(S, 'gen.temp') > 100],
@@ -1162,83 +1162,88 @@ function drawTurbine(ctx, S, t) {
 }
 
 // ---------- ELECTRICAL one-line ----------
+// four columns, one per main bus and the safeguards train fed from it; blackout diesels on trains A and D
 function drawElec(ctx, S, t) {
   rect(ctx, 0, 0, 1024, 768, C.bg);
   titleBar(ctx, S, 1024, 'ELECTRICAL ONE-LINE', 22);
-  const gridLive = tag(S, 'grid.kv') > 100, b1 = tag(S, 'bus1.kv') > 3, b2 = tag(S, 'bus2.kv') > 3;
-  const ea = tag(S, 'esa.kv') > 2, eb = tag(S, 'esb.kv') > 2, genLive = tag(S, 'gen.kv') > 5;
+  const gridLive = tag(S, 'grid.kv') > 100, genLive = tag(S, 'gen.kv') > 5, genBk = tag(S, 'gen.bk') === 1;
+  const unit = genBk ? gridLive || genLive : genLive;
   const hv = '#d94fd0', mv = C.red, lv = C.orange, dc = C.yellow, dead = '#4a5360';
-  const wire = (pts, on, color) => line(ctx, pts, on ? color : dead, 5);
-  const bus = (x, y, w, on, color) => rect(ctx, x, y - 6, w, 12, on ? color : dead);
-  const brk = (x, y, id, label, lx = 22) => {
+  const wire = (pts, on, color) => line(ctx, pts, on ? color : dead, 4);
+  const bus = (x, y, w, on, color) => rect(ctx, x, y - 5, w, 10, on ? color : dead);
+  const brk = (x, y, id) => {
     const st = state(S, id);
-    rect(ctx, x - 13, y - 13, 26, 26, stColor(st, t), '#e8eef4', 2);
-    text(ctx, st === 1 ? '|' : st === 3 ? 'X' : '—', x, y + 1, 18, '#000', 'center');
-    if (label) text(ctx, label, x + lx, y, 15, C.dim, lx < 0 ? 'right' : 'left');
+    rect(ctx, x - 11, y - 11, 22, 22, stColor(st, t), '#e8eef4', 2);
+    text(ctx, st === 1 ? '|' : st === 3 ? 'X' : '—', x, y + 1, 16, '#000', 'center');
   };
-  const xfmr = (x, y) => { for (const dy of [-10, 10]) { ctx.beginPath(); ctx.arc(x, y + dy, 16, 0, Math.PI * 2); ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.stroke(); } };
-  // switchyard
-  bus(80, 92, 864, gridLive, hv);
-  text(ctx, 'SWITCHYARD', 80, 66, 18, '#fff'); text(ctx, `${fmt(tag(S, 'grid.kv'), 0)} kV`, 944, 66, 22, C.val, 'right');
-  // generator and unit aux transformer
-  const genBk = tag(S, 'gen.bk') === 1;
-  wire([[512, 92], [512, 150]], gridLive, hv); wire([[512, 150], [512, 190]], genBk ? gridLive || genLive : genLive, mv);
-  rect(ctx, 499, 137, 26, 26, genBk ? C.red : C.green, '#e8eef4', 2); text(ctx, 'GEN BKR', 534, 150, 15, C.dim);
-  ctx.beginPath(); ctx.arc(512, 222, 32, 0, Math.PI * 2); ctx.fillStyle = genLive ? mv : '#141b24'; ctx.fill(); ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.stroke();
-  text(ctx, 'G', 512, 223, 26, '#fff', 'center');
-  text(ctx, `${fmt(tag(S, 'gen.mw'), 0)} MW`, 556, 214, 22, C.val); text(ctx, `${fmt(tag(S, 'gen.kv'), 1)} kV`, 556, 240, 18, C.val);
-  const feed = genBk ? gridLive || genLive : genLive;
-  wire([[512, 176], [340, 176], [340, 210]], feed, mv);
-  wire([[512, 176], [720, 176], [720, 210]], feed, mv);
-  // startup transformers from switchyard, unit aux from generator
-  for (const [x, on] of [[130, gridLive], [894, gridLive]]) wire([[x, 92], [x, 232]], on, hv);
-  xfmr(130, 236); xfmr(894, 236); xfmr(340, 236); xfmr(720, 236);
-  text(ctx, 'SUT 1', 154, 236, 15, C.dim); text(ctx, 'SUT 2', 870, 236, 15, C.dim, 'right');
-  text(ctx, 'UAT 1', 364, 236, 15, C.dim); text(ctx, 'UAT 2', 696, 236, 15, C.dim, 'right');
-  wire([[130, 262], [130, 340]], gridLive, mv); wire([[340, 262], [340, 340]], feed, mv);
-  wire([[720, 262], [720, 340]], feed, mv); wire([[894, 262], [894, 340]], gridLive, mv);
-  brk(130, 298, 'BK_SUT1', ''); brk(340, 298, 'BK_UAT1', ''); brk(720, 298, 'BK_UAT2', ''); brk(894, 298, 'BK_SUT2', '');
-  bus(80, 346, 320, b1, mv); bus(624, 346, 320, b2, mv);
-  text(ctx, `BUS 1   ${fmt(tag(S, 'bus1.kv'), 2)} kV`, 150, 370, 20, b1 ? C.val : C.dim);
-  text(ctx, `BUS 2   ${fmt(tag(S, 'bus2.kv'), 2)} kV`, 874, 370, 20, b2 ? C.val : C.dim, 'right');
-  // ESF buses
-  for (const [x, src, srcOn, id, bkid, onBus, name, k, dg, dgbk, lx] of [
-    [100, 100, b1, 'BK_ESA', 'BK_ESA', ea, 'ESF BUS A', 'esa.kv', 'DGA', 'BK_DGA', 1],
-    [924, 924, b2, 'BK_ESB', 'BK_ESB', eb, 'ESF BUS B', 'esb.kv', 'DGB', 'BK_DGB', -1]]) {
-    wire([[x, 346], [src, 476]], srcOn, mv); brk(x, 415, bkid, 'OFFSITE', 22 * lx);
-    const bx = lx > 0 ? 60 : 664;
-    bus(bx, 482, 300, onBus, lv);
-    text(ctx, `${name}  ${fmt(tag(S, k), 2)} kV`, bx + 150, 458, 20, onBus ? C.val : C.dim, 'center');
-    const gx = lx > 0 ? 270 : 754, rpm = tag(S, dg.toLowerCase() + '.rpm');
-    wire([[gx, 482], [gx, 560]], onBus || state(S, dgbk) === 1, lv); brk(gx, 524, dgbk, 'DG BKR', 22 * lx);
-    ctx.beginPath(); ctx.arc(gx, 592, 32, 0, Math.PI * 2); ctx.fillStyle = rpm > 50 ? '#7a3c08' : '#141b24'; ctx.fill(); ctx.strokeStyle = stColor(state(S, dg), t); ctx.lineWidth = 5; ctx.stroke();
-    text(ctx, 'DG', gx, 593, 20, '#fff', 'center');
-    text(ctx, `DIESEL ${dg.slice(-1)}`, gx + 44 * lx, 576, 17, C.text, lx > 0 ? 'left' : 'right');
-    text(ctx, `${fmt(rpm, 0)} rpm`, gx + 44 * lx, 599, 18, C.val, lx > 0 ? 'left' : 'right');
-    text(ctx, `${fmt(tag(S, dg.toLowerCase() + '.mw'), 1)} MW`, gx + 44 * lx, 621, 18, C.val, lx > 0 ? 'left' : 'right');
-    // charger, DC bus, battery
-    const cx = lx > 0 ? 100 : 924, dcv = tag(S, lx > 0 ? 'dca.v' : 'dcb.v'), chg = ctl(S, lx > 0 ? 'CHGR_A' : 'CHGR_B');
-    wire([[cx, 482], [cx, 672]], onBus, lv);
-    rect(ctx, cx - 28, 632, 56, 28, chg === 1 && onBus ? '#6a5a00' : '#141b24', C.text, 2); text(ctx, 'CHGR', cx, 647, 15, '#fff', 'center');
-    wire([[cx, 660], [cx, 690]], chg === 1 && onBus, dc);
-    const dx = lx > 0 ? 60 : 664;
-    bus(dx, 696, 300, dcv > 100, dc);
-    text(ctx, `DC BUS ${lx > 0 ? 'A' : 'B'}  ${fmt(dcv, 0)} V`, dx + 150, 674, 18, dcv > 100 ? C.val : C.dim, 'center');
-    const bax = lx > 0 ? 300 : 724;
-    wire([[bax, 696], [bax, 722]], dcv > 20, dc);
-    for (let i = 0; i < 4; i++) line(ctx, [[bax - (i % 2 ? 9 : 20), 724 + i * 8], [bax + (i % 2 ? 9 : 20), 724 + i * 8]], C.text, 3);
-    text(ctx, 'BATTERY', bax - 30, 736, 15, C.dim, 'right');
+  const xfmr = (x, y) => { for (const dy of [-7, 7]) { ctx.beginPath(); ctx.arc(x, y + dy, 12, 0, Math.PI * 2); ctx.fillStyle = C.bg; ctx.fill(); ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.stroke(); } };
+  const diesel = (x, y, id, key) => {
+    const rpm = tag(S, key + '.rpm');
+    ctx.beginPath(); ctx.arc(x, y, 24, 0, Math.PI * 2); ctx.fillStyle = rpm > 50 ? '#7a3c08' : '#141b24'; ctx.fill(); ctx.strokeStyle = stColor(state(S, id), t); ctx.lineWidth = 5; ctx.stroke();
+    text(ctx, id.slice(-1), x, y + 1, 20, '#fff', 'center');
+  };
+  // switchyard and generator
+  bus(20, 88, 984, gridLive, hv);
+  text(ctx, 'SWITCHYARD', 20, 62, 17, '#fff'); text(ctx, `${fmt(tag(S, 'grid.kv'), 0)} kV`, 1004, 62, 20, C.val, 'right');
+  wire([[454, 88], [454, 112]], gridLive, hv); wire([[454, 112], [454, 130]], genBk ? gridLive || genLive : genLive, mv);
+  bus(196, 196, 772, unit, mv); wire([[454, 170], [454, 196]], unit, mv);
+  brk(454, 112, 'GEN_BK'); text(ctx, 'GEN BKR', 438, 112, 14, C.dim, 'right');
+  ctx.beginPath(); ctx.arc(454, 150, 22, 0, Math.PI * 2); ctx.fillStyle = genLive ? mv : '#141b24'; ctx.fill(); ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.stroke();
+  text(ctx, 'G', 454, 151, 22, '#fff', 'center');
+  text(ctx, `${fmt(tag(S, 'gen.mw'), 0)} MW`, 484, 140, 17, C.val); text(ctx, `${fmt(tag(S, 'gen.kv'), 1)} kV`, 484, 164, 17, C.val);
+  [1, 2, 3, 4].forEach((k) => {
+    const x0 = (k - 1) * 256, x = ['A', 'B', 'C', 'D'][k - 1], lx = x.toLowerCase();
+    const sx = x0 + 60, ux = x0 + 198, on = tag(S, `bus${k}.kv`) > 3, es = tag(S, `es${lx}.kv`) > 2;
+    // startup transformer from the switchyard, unit transformer from the generator
+    wire([[sx, 88], [sx, 212]], gridLive, hv); wire([[ux, 196], [ux, 212]], unit, mv);
+    xfmr(sx, 224); xfmr(ux, 224);
+    text(ctx, `SUT ${k}`, sx + 18, 225, 14, C.dim); text(ctx, `UAT ${k}`, ux - 18, 225, 14, C.dim, 'right');
+    wire([[sx, 243], [sx, 300]], gridLive, mv); wire([[ux, 243], [ux, 300]], unit, mv);
+    brk(sx, 268, 'BK_SUT' + k); brk(ux, 268, 'BK_UAT' + k);
+    bus(x0 + 16, 300, 224, on, mv);
+    text(ctx, `BUS ${k}  ${fmt(tag(S, `bus${k}.kv`), 2)} kV`, x0 + 128, 322, 17, on ? C.val : C.dim, 'center');
+    // safeguards bus
+    wire([[x0 + 40, 300], [x0 + 40, 396]], on, mv); brk(x0 + 40, 358, 'BK_ES' + x);
+    text(ctx, 'OFFSITE', x0 + 56, 358, 14, C.dim);
+    bus(x0 + 16, 398, 224, es, lv);
+    text(ctx, `ESF ${x}  ${fmt(tag(S, `es${lx}.kv`), 2)} kV`, x0 + 240, 383, 17, es ? C.val : C.dim, 'right');
+    // diesel
+    wire([[x0 + 176, 398], [x0 + 176, 492]], es || state(S, 'BK_DG' + x) === 1, lv); brk(x0 + 176, 454, 'BK_DG' + x);
+    diesel(x0 + 176, 510, 'DG' + x, 'dg' + lx);
+    text(ctx, `${fmt(tag(S, `dg${lx}.rpm`), 0)} rpm`, x0 + 176, 550, 16, C.val, 'center');
+    text(ctx, `${fmt(tag(S, `dg${lx}.mw`), 1)} MW`, x0 + 176, 570, 16, C.val, 'center');
+    // charger, DC bus and battery
+    const dcv = tag(S, `dc${lx}.v`), chg = first(tag(S, `CHGR_${x}.st`), ctl(S, 'CHGR_' + x)) === 1;
+    wire([[x0 + 60, 398], [x0 + 60, 470]], es, lv);
+    rect(ctx, x0 + 34, 468, 52, 26, chg ? '#6a5a00' : '#141b24', C.text, 2); text(ctx, 'CHGR', x0 + 60, 482, 14, '#fff', 'center');
+    wire([[x0 + 60, 494], [x0 + 60, 530]], chg, dc);
+    bus(x0 + 16, 532, 96, dcv > 100, dc);
+    text(ctx, `DC ${x} ${fmt(dcv, 0)} V`, x0 + 40, 554, 15, dcv > 100 ? C.val : C.dim);
+    wire([[x0 + 32, 537], [x0 + 32, 572]], dcv > 20, dc);
+    for (let i = 0; i < 4; i++) line(ctx, [[x0 + 32 - (i % 2 ? 8 : 17), 574 + i * 8], [x0 + 32 + (i % 2 ? 8 : 17), 574 + i * 8]], C.text, 3);
+    text(ctx, 'BATT', x0 + 56, 586, 14, C.dim);
+  });
+  // blackout diesels, air cooled, started by hand
+  for (const [id, key, x0, name] of [['DGE', 'dge', 0, 'BLACKOUT DG 1'], ['DGF', 'dgf', 768, 'BLACKOUT DG 2']]) {
+    const es = tag(S, id === 'DGE' ? 'esa.kv' : 'esd.kv') > 2;
+    wire([[x0 + 232, 398], [x0 + 232, 624], [x0 + 176, 624], [x0 + 176, 650]], es || state(S, 'BK_' + id) === 1, lv);
+    brk(x0 + 204, 624, 'BK_' + id);
+    diesel(x0 + 176, 668, id, key);
+    text(ctx, name, x0 + 128, 708, 16, C.text, 'center');
+    text(ctx, `${fmt(tag(S, key + '.rpm'), 0)} rpm  ${fmt(tag(S, key + '.mw'), 1)} MW`, x0 + 128, 732, 16, C.val, 'center');
   }
-  readout(ctx, 512, 420, 140, 'INSTRUMENT AIR', fmt(tag(S, 'ia.p'), 1), 'bar', 26);
-  for (const [i, id] of [[0, 'IAC1'], [1, 'IAC2'], [2, 'IAC3']]) { pump(ctx, S, id, 456 + i * 56, 500, 18, 'r', t); }
+  readout(ctx, 512, 624, 180, 'INSTRUMENT AIR', fmt(tag(S, 'ia.p'), 1), 'bar', 26);
+  ['IAC1', 'IAC2', 'IAC3'].forEach((id, i) => { pump(ctx, S, id, 444 + i * 68, 712, 18, 'r', t); text(ctx, String(i + 1), 470 + i * 68, 696, 14, C.text, 'center'); });
+  text(ctx, 'AIR COMPRESSORS', 512, 748, 14, C.dim, 'center');
 }
 
 // ---------- TRENDS ----------
 export const TREND_GROUPS = [
   { title: 'REACTOR COOLANT', traces: [['tavg', 'T AVERAGE', '°C', 0, 350, 1], ['pzr.p', 'PZR PRESSURE', 'MPa', 0, 18, 2], ['pzr.lvl', 'PZR LEVEL', '%', 0, 100, 1], ['subcool', 'SUBCOOLING', '°C', 0, 200, 1]] },
-  { title: 'REACTOR', traces: [['nis.pr', 'POWER RANGE', '%', 0, 120, 1], ['pwr.th', 'THERMAL POWER', 'MW', 0, 2400, 0], ['boron', 'RCS BORON', 'ppm', 0, 3000, 0], ['reactivity', 'REACTIVITY', 'pcm', -500, 500, 0]] },
-  { title: 'SECONDARY', traces: [['sg1.lvl', 'SG 1 LEVEL', '%', 0, 100, 1], ['sg2.lvl', 'SG 2 LEVEL', '%', 0, 100, 1], ['SH.p', 'STEAM HEADER', 'MPa', 0, 9, 2], ['cond.p', 'COND PRESSURE', 'kPa', 0, 110, 1]] },
-  { title: 'TURBINE GENERATOR', traces: [['turb.rpm', 'SPEED', 'rpm', 0, 2000, 0], ['gen.mw', 'LOAD', 'MW', 0, 800, 0], ['turb.vib', 'VIBRATION', 'µm', 0, 250, 0], ['fw.t', 'FEED TEMP', '°C', 0, 250, 0]] },
+  { title: 'REACTOR', traces: [['nis.pr', 'POWER RANGE', '%', 0, 120, 1], ['pwr.th', 'THERMAL POWER', 'MW', 0, 5500, 0], ['boron', 'RCS BORON', 'ppm', 0, 3000, 0], ['reactivity', 'REACTIVITY', 'pcm', -500, 500, 0]] },
+  { title: 'STEAM GENERATORS', traces: [['sg1.lvl', 'SG 1 LEVEL', '%', 0, 100, 1], ['sg2.lvl', 'SG 2 LEVEL', '%', 0, 100, 1], ['sg3.lvl', 'SG 3 LEVEL', '%', 0, 100, 1], ['sg4.lvl', 'SG 4 LEVEL', '%', 0, 100, 1]] },
+  { title: 'TURBINE GENERATOR', traces: [['turb.rpm', 'SPEED', 'rpm', 0, 1800, 0], ['gen.mw', 'LOAD', 'MW', 0, 2000, 0], ['turb.vib', 'VIBRATION', 'µm', 0, 250, 0], ['fw.t', 'FEED TEMP', '°C', 0, 250, 0]] },
+  { title: 'STEAM & CONDENSER', traces: [['SH.p', 'STEAM HEADER', 'MPa', 0, 11, 2], ['cond.p', 'COND PRESSURE', 'kPa', 0, 110, 1]] },
 ];
 export const trendState = { group: 0, cycleTrend() { this.group = (this.group + 1) % TREND_GROUPS.length; return this.group; } };
 const TRACE_C = [C.cyan, C.yellow, C.green, '#ff7ad0'];
@@ -1277,18 +1282,18 @@ function drawGrid(ctx, S) {
   rect(ctx, 0, 0, 1024, 768, C.bg); titleBar(ctx, S, 1024, 'GRID DISPATCH', 22);
   const g = S.s?.grid; if (!g) { text(ctx, 'NO LINK TO DISPATCH', 512, 400, 22, C.dim, 'center'); return; }
   const t = num(S.time), mw = Math.max(0, num(S.tags?.['gen.mw']) || 0), off = !g.on, bad = Math.abs(g.dev || 0) > BAND, ok = '#4fd46a', big = (x, l, v, u, c) => { text(ctx, l, x, 72, 18, C.text); text(ctx, v, x, 112, 44, c); text(ctx, u, x, 146, 17, C.dim); };
-  big(30, 'SCHEDULE NOW', off ? 'OFF LINE' : g.ref.toFixed(0), off ? 'not synchronised' : 'MW', off ? C.dim : '#ffffff'); big(300, 'YOUR OUTPUT', mw.toFixed(0), 'MW', off ? C.dim : bad ? C.amber : ok); big(500, 'DIFFERENCE', off ? '---' : (Math.round(g.dev) > 0 ? '+' : '') + (Math.round(g.dev || 0) || 0), `band +/-${BAND} MW`, off ? C.dim : bad ? C.amber : ok); big(740, 'GRID FREQUENCY', num(g.hz).toFixed(2), 'Hz', Math.abs(g.hz - 60) > 0.05 ? C.amber : ok);
+  big(30, 'SCHEDULE NOW', off ? 'OFF LINE' : g.ref.toFixed(0), off ? 'not synchronised' : 'MW', off ? C.dim : '#ffffff'); big(300, 'YOUR OUTPUT', mw.toFixed(0), 'MW', off ? C.dim : bad ? C.amber : ok); big(500, 'DIFFERENCE', off ? '---' : (Math.round(g.dev) > 0 ? '+' : '') + (Math.round(g.dev || 0) || 0), `band +/-${BAND} MW`, off ? C.dim : bad ? C.amber : ok); big(740, 'GRID FREQUENCY', num(g.hz).toFixed(2), 'Hz', Math.abs(g.hz - 50) > 0.05 ? C.amber : ok);
   text(ctx, g.start ? `START-UP   COME UP TO ${g.target} MW AT YOUR OWN PACE` : g.next ? `NEXT ORDER   ${g.next.mw} MW FROM ${clock(g.next.at)}` : `ORDER   HOLD ${g.target} MW`, 30, 190, 24, g.next ? C.amber : '#ffffff');
   if (g.ev) text(ctx, g.ev.msg.toUpperCase(), 30, 222, 18, C.amber);
   // 24 h plan for this unit, with a bright line at now
-  const X = 70, Y = 262, W = 920, Hh = 300, t0 = t - 4 * 3600, px = (s) => X + (s - t0) / 86400 * W, py = (m) => Y + Hh - m / 700 * Hh;
+  const X = 70, Y = 262, W = 920, Hh = 300, t0 = t - 4 * 3600, px = (s) => X + (s - t0) / 86400 * W, py = (m) => Y + Hh - m / 2000 * Hh;
   rect(ctx, X, Y, W, Hh, '#020406', C.edge);
-  for (let m = 0; m <= 600; m += 200) { rect(ctx, X, py(m), W, 1, '#22303c'); text(ctx, String(m), X - 8, py(m), 16, C.dim, 'right'); }
+  for (let m = 0; m <= 2000; m += 500) { rect(ctx, X, py(m), W, 1, '#22303c'); text(ctx, String(m), X - 8, py(m), 16, C.dim, 'right'); }
   for (let h = Math.ceil((t0 + 28800) / 10800) * 10800 - 28800; h < t0 + 86400; h += 10800) { rect(ctx, px(h), Y, 1, Hh, '#1a2630'); text(ctx, clock(h), px(h), Y + Hh + 16, 16, C.dim, 'center'); }
   // forecasts are costly to recompute every frame: refresh once per simulated ten minutes
   const key = Math.floor(t / 600) + '|' + g.wx?.seed + '|' + g.wx?.doy; if (!g.wx) return;
   if (gridCache.key !== key) { gridCache = { key, p: [], d: [], n: [], x: [] }; const k0 = Math.floor(t / 600) * 600 - 4 * 3600; gridCache.t0 = k0; for (let i = 0; i <= 98; i++) { const q = k0 + i * 900; gridCache.p.push(plan(g, q)); gridCache.d.push(demand(g, q)); gridCache.n.push(netDemand(g, q)); } for (let i = 0; i < 6; i++) gridCache.x.push(weatherAt(g.wx, k0 + (4 + i * 4) * 3600)); }
-  const at = (a, s) => { const u = Math.max(0, Math.min(97.999, (s - gridCache.t0) / 900)), i = u | 0; return a[i] + (a[i + 1] - a[i]) * (u - i); }, py2 = (m) => Y + Hh - m / 13000 * Hh;
+  const at = (a, s) => { const u = Math.max(0, Math.min(97.999, (s - gridCache.t0) / 900)), i = u | 0; return a[i] + (a[i + 1] - a[i]) * (u - i); }, py2 = (m) => Y + Hh - m / 38000 * Hh;
   const line = (f, col, w) => { ctx.beginPath(); for (let i = 0; i <= 96; i++) { const s = t0 + i * 900; i ? ctx.lineTo(px(s), f(s)) : ctx.moveTo(px(s), f(s)); } ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke(); };
   ctx.save(); ctx.beginPath(); ctx.rect(X, Y, W, Hh); ctx.clip();
   ctx.beginPath(); for (let i = 0; i <= 96; i++) ctx.lineTo(px(t0 + i * 900), py2(at(gridCache.d, t0 + i * 900))); for (let i = 96; i >= 0; i--) ctx.lineTo(px(t0 + i * 900), py2(at(gridCache.n, t0 + i * 900))); ctx.fillStyle = '#1f5a45'; ctx.fill();
