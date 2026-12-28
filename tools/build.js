@@ -24,6 +24,18 @@ const optional = {
   },
 };
 
+// `import source from 'sim-worker'` gives the physics thread as text, so the game stays one file.
+const worker = {
+  name: 'sim-worker',
+  setup(build) {
+    build.onResolve({ filter: /^sim-worker$/ }, () => ({ path: 'sim-worker', namespace: 'worker' }));
+    build.onLoad({ filter: /.*/, namespace: 'worker' }, async () => {
+      const r = await esbuild.build({ entryPoints: [join(root, 'src/ui/worker.js')], bundle: true, format: 'iife', target: 'es2022', minify: true, write: false, metafile: true, charset: 'utf8' });
+      return { contents: r.outputFiles[0].text, loader: 'text', watchFiles: Object.keys(r.metafile.inputs).map(f => resolve(f)) };
+    });
+  },
+};
+
 const emit = {
   name: 'inline-html',
   setup(build) {
@@ -40,7 +52,7 @@ const emit = {
 
 const options = {
   entryPoints: [join(root, 'src/ui/main.js')], bundle: true, format: 'esm', target: 'es2022', minify: !serve, loader: { '.css': 'text' },
-  write: false, plugins: [optional, emit], logLevel: 'warning', legalComments: 'none', charset: 'utf8',
+  write: false, plugins: [optional, worker, emit], logLevel: 'warning', legalComments: 'none', charset: 'utf8',
 };
 
 if (serve) {

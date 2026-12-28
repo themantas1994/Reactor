@@ -1230,7 +1230,7 @@ function drawElec(ctx, S, t) {
     text(ctx, 'BATTERY', bax - 30, 736, 15, C.dim, 'right');
   }
   readout(ctx, 512, 420, 140, 'INSTRUMENT AIR', fmt(tag(S, 'ia.p'), 1), 'bar', 26);
-  for (const [i, id] of [[0, 'IAC1'], [1, 'IAC2']]) { pump(ctx, S, id, 484 + i * 56, 500, 18, 'r', t); }
+  for (const [i, id] of [[0, 'IAC1'], [1, 'IAC2'], [2, 'IAC3']]) { pump(ctx, S, id, 456 + i * 56, 500, 18, 'r', t); }
 }
 
 // ---------- TRENDS ----------

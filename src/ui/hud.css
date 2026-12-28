@@ -168,8 +168,8 @@ dialog.menu::backdrop { background: linear-gradient(90deg, #100a05b8, #100a0530 
   .clockbox { width: auto; flex: 1; min-width: 0; }
   .clock { font-size: 13px; }
   .rate { font-size: 9px; letter-spacing: 0; }
-  .pause { width: auto; padding: 4px 7px; }
-  .speeds button { min-width: 33px; min-height: 36px; padding: 4px 2px; }
+  .pause { width: auto; padding: 4px 4px; font-size: 12px; }
+  .speeds button { min-width: 28px; min-height: 36px; padding: 4px 1px; font-size: 12px; letter-spacing: -0.02em; }
   .readout { flex: 1; min-width: 0; padding: 1px 4px 2px; }
   .readout b { font-size: 14px; }
   .readout i { font-size: 9px; margin-left: 2px; }

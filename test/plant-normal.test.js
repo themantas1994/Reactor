@@ -41,3 +41,9 @@ test('trace activity settles low instead of building up, and an old build-up cle
   const p = run(from('full'), 10), N = p.net.N; for (const n of p.net.nodes) n.X *= 20; const before = p.net.nodes.reduce((a, n) => a + n.X, 0); N.CTMT.X = 5e-6; run(p, 1800);
   assert.ok(p.net.nodes.reduce((a, n) => a + n.X, 0) - N.CTMT.X < 0.95 * before, 'letdown cleans the water'); assert.ok(N.CTMT.X < 4.9e-6, 'filters clean the air');
 });
+
+test('the 0.2 s steps used at 240x give the same plant as 0.1 s steps', () => {
+  const go = (h) => { const p = from('full'); p.set('T_LOAD', 80); p.set('T_RATE', 20); for (let i = 0; i < 300 / h; i++) p.step(h); return p; };
+  const a = go(0.1), b = go(0.2);
+  assert.ok(Math.abs(a.core.n - b.core.n) < 0.01); assert.ok(Math.abs(a.net.N.PZR.P - b.net.N.PZR.P) < 5e4); assert.ok(Math.abs(a.net.N.HL1.T - b.net.N.HL1.T) < 0.3); assert.deepEqual(finite(b), []);
+});
