@@ -1,8 +1,12 @@
 // Electrical system: offsite/generator sources, transformers, buses, induction/DC motors, diesels, batteries.
-const AC = ['B1', 'B2', 'ESA', 'ESB'];
-const VOLTS = { B1: 6900, B2: 6900, ESA: 4160, ESB: 4160, DCA: 125, DCB: 125 };
-const STATIC_W = { B1: 2e6, B2: 2e6, ESA: 250e3, ESB: 250e3 };
-const DG_W = 6.5e6, SRATE = 0.017; // rated slip
+// 50 Hz. Four main buses and four independent safeguards trains, each with its own diesel and battery; two small blackout
+// diesels, E and F, can carry trains A and D.
+const NB = [1, 2, 3, 4], TR = ['A', 'B', 'C', 'D'], HZ = 50, RPM = 750; // diesel speed for 50 Hz, 8 poles
+const AC = [...NB.map(i => 'B' + i), ...TR.map(x => 'ES' + x)], DCB = TR.map(x => 'DC' + x);
+const VOLTS = Object.fromEntries([...AC.map(b => [b, 10000]), ...DCB.map(b => [b, 125])]);
+const STATIC_W = Object.fromEntries(AC.map(b => [b, b[0] === 'B' ? 1.2e6 : 400e3]));
+export const DG = { A: ['ESA', 'A', 9e6], B: ['ESB', 'B', 9e6], C: ['ESC', 'C', 9e6], D: ['ESD', 'D', 9e6], E: ['ESA', 'A', 3.2e6], F: ['ESD', 'D', 3.2e6] }; // bus, battery, rating W
+const SRATE = 0.017; // rated slip
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 
 // torque (pu of rated) against slip at 1 pu volts: Kloss curve plus deep-bar starting torque; kT shapes the run-up
@@ -23,13 +27,13 @@ export class Elec {
   constructor() {
     this.motors = {};
     this.V = {}; this.f = {}; this.P = {}; this.up = {}; this.dead = {};
-    for (const b of [...AC, 'DCA', 'DCB']) { this.V[b] = 0; this.f[b] = 0; this.P[b] = 0; this.up[b] = 0; this.dead[b] = 0; }
-    this.bkst = { SUT1: 0, SUT2: 0, UAT1: 0, UAT2: 0, ESA: 0, ESB: 0, DGA: 0, DGB: 0 };
+    for (const b of [...AC, ...DCB]) { this.V[b] = 0; this.f[b] = 0; this.P[b] = 0; this.up[b] = 0; this.dead[b] = 0; }
+    this.bkst = {}; for (const i of NB) this.bkst['SUT' + i] = this.bkst['UAT' + i] = 0; for (const x of TR) this.bkst['ES' + x] = 0; for (const x in DG) this.bkst['DG' + x] = 0;
     this.prev = {};
-    this.soc = { A: 1, B: 1 };
-    this.dc = { A: 128, B: 128 };
+    this.soc = { A: 1, B: 1, C: 1, D: 1 };
+    this.dc = { A: 128, B: 128, C: 128, D: 128 };
     const dg = () => ({ run: 0, rpm: 0, mw: 0, volts: 0, temp: 45, oilp: 0, airp: 17, bk: 0, fault: '', u: 0, gi: 0, ref: 0, crank: 0, ol: 0, lo: 0 });
-    this.dg = { A: dg(), B: dg() };
+    this.dg = {}; for (const x in DG) this.dg[x] = dg();
     this.totalLoad = 0; this.init = 0;
   }
 
@@ -50,42 +54,42 @@ export class Elec {
 
   step(dt, inp) {
     const off = inp.offsite ? 1 : 0, bk = inp.bk || {}, st = this.bkst;
-    const gen = inp.genOnline && (inp.genKV ?? 22) > 17.6 ? (inp.genKV ?? 22) / 22 : 0;
+    const gen = inp.genOnline && (inp.genKV ?? 24) > 19.2 ? (inp.genKV ?? 24) / 24 : 0;
     const edge = k => bk[k] && !this.prev[k];
 
     // unit and startup transformers: a new close takes the bus from the other one (make-before-break)
-    for (const i of [1, 2]) {
+    for (const i of NB) {
       const s = 'SUT' + i, u = 'UAT' + i;
       if (!bk[s]) st[s] = 0; else if (edge(s)) { st[s] = 1; st[u] = 0; }
       if (!bk[u]) st[u] = 0; else if (edge(u) && gen) { st[u] = 1; st[s] = 0; }
       if (st[u] && !gen) { st[u] = 0; if (off) st[s] = 1; } // fast transfer
     }
-    for (const x of ['A', 'B']) {
-      const e = 'ES' + x, d = 'DG' + x;
-      if (!bk[e]) st[e] = 0; else if (edge(e)) { st[e] = 1; if (off) st[d] = 0; }
+    for (const x of TR) { const e = 'ES' + x; if (!bk[e]) st[e] = 0; else if (edge(e)) { st[e] = 1; if (off) for (const y in DG) if (DG[y][0] === e) st['DG' + y] = 0; } }
+    for (const x in DG) {
+      const [e, bat] = DG[x], d = 'DG' + x;
       const g = this.dg[x], dem = bk[d] ?? 1;
-      const ready = g.rpm > 855 && g.volts > 0.9 && this.dc[x] > 90;
-      if (!dem || !g.run || this.dc[x] < 60) st[d] = 0;
+      const ready = g.rpm > 0.95 * RPM && g.volts > 0.9 && this.dc[bat] > 90;
+      if (!dem || !g.run || this.dc[bat] < 60) st[d] = 0;
       else if (ready && this.dead[e] > 1 && !(st[e] && off)) { st[d] = 1; st[e] = 0; }
       g.bk = st[d];
     }
     Object.assign(this.prev, bk);
 
     // bus voltages: Thevenin source behind transformer or diesel impedance, motor admittance solved implicitly
-    const Y = { B1: 0, B2: 0, ESA: 0, ESB: 0 };
+    const Y = {}; for (const b of AC) Y[b] = 0;
     for (const id in this.motors) {
       const m = this.motors[id];
-      if (m.on && Y[m.bus] !== undefined) Y[m.bus] += m.kW * current(1 - m.n * (1 - SRATE) / (this.f[m.bus] / 60 || 1));
+      if (m.on && Y[m.bus] !== undefined) Y[m.bus] += m.kW * current(1 - m.n * (1 - SRATE) / (this.f[m.bus] / HZ || 1));
     }
     for (const b of AC) {
       let src = 0, f = 0, z = 0.07, sr = 40000;
       if (b[0] === 'B') {
         const i = b[1];
-        if (st['UAT' + i] && gen) { src = gen; f = inp.genHz ?? 60; } else if (st['SUT' + i] && off) { src = 1; f = 60; }
+        if (st['UAT' + i] && gen) { src = gen; f = inp.genHz ?? HZ; } else if (st['SUT' + i] && off) { src = 1; f = HZ; }
       } else {
-        const x = b[2], g = this.dg[x];
-        sr = 10000;
-        if (st['DG' + x]) { src = g.volts; f = g.rpm / 15; z = 0.15; sr = 8000; } else if (st[b] && off) { src = 1; f = 60; }
+        const x = b[2] === 'A' && st.DGE ? 'E' : b[2] === 'D' && st.DGF ? 'F' : b[2], g = this.dg[x];
+        sr = 14000;
+        if (st['DG' + x]) { src = g.volts; f = g.rpm / 15; z = 0.15; sr = DG[x][2] / 800; } else if (st[b] && off) { src = 1; f = HZ; }
       }
       const v = src / (1 + z * (Y[b] + STATIC_W[b] / 1000) / sr);
       this.V[b] = v; this.f[b] = v > 0.05 ? f : 0;
@@ -95,7 +99,7 @@ export class Elec {
     this.init = 1;
 
     // DC buses: charger floats the battery, otherwise it discharges
-    for (const x of ['A', 'B']) {
+    for (const x of TR) {
       const b = 'DC' + x, soc = this.soc[x];
       let amps = 300 + this.P[b] / 125;
       const chg = inp.chgr?.[x] && this.V['ES' + x] > 0.8;
@@ -110,14 +114,14 @@ export class Elec {
     }
 
     // motors
-    const P = { B1: 0, B2: 0, ESA: 0, ESB: 0, DCA: 0, DCB: 0 };
+    const P = {}; for (const b of [...AC, ...DCB]) P[b] = 0;
     for (const id in this.motors) this._motor(this.motors[id], dt, P);
     for (const b of AC) P[b] += STATIC_W[b] * this.V[b] * this.V[b];
-    for (const x of ['A', 'B']) if (inp.chgr?.[x] && this.V['ES' + x] > 0.8) P['ES' + x] += 40e3;
+    for (const x of TR) if (inp.chgr?.[x] && this.V['ES' + x] > 0.8) P['ES' + x] += 40e3;
     this.P = P;
     this.totalLoad = AC.reduce((a, b) => a + P[b], 0);
 
-    for (const x of ['A', 'B']) this._diesel(x, dt, inp);
+    for (const x in DG) this._diesel(x, dt, inp);
   }
 
   _motor(m, dt, P) {
@@ -128,7 +132,7 @@ export class Elec {
     const held = !dcm && m.tSeq != null && this.up[b] < m.tSeq;
     m.on = m.cmd && !m.trip && !held && V > (dcm ? 0.5 : 0.1) ? 1 : 0;
 
-    const n = m.n, fpu = dcm ? 1 : (this.f[b] / 60 || 1);
+    const n = m.n, fpu = dcm ? 1 : (this.f[b] / HZ || 1);
     let te = 0, stiff = 0, i = 0;
     if (m.on) {
       if (dcm) { // shunt motor with starting resistor
@@ -167,49 +171,50 @@ export class Elec {
   }
 
   _diesel(x, dt, inp) {
-    const g = this.dg[x], cmd = inp.dgCmd?.[x] ?? 1, dc = this.dc[x] > 90, bus = 'ES' + x;
+    const g = this.dg[x], cmd = inp.dgCmd?.[x] ?? 1, [bus, bat, DG_W] = DG[x], dc = this.dc[bat] > 90, sbo = x > 'D';
     const trip = c => { g.fault = c; g.run = 0; g.bk = this.bkst['DG' + x] = 0; };
     if (!cmd) { g.run = 0; g.fault = ''; g.crank = 0; this.bkst['DG' + x] = g.bk = 0; }
-    else if (!g.fault && dc && (cmd === 2 || inp.dgSI || this.dead[bus] > 0.5)) g.run = 1;
+    else if (!g.fault && dc && (cmd === 2 || (!sbo && (inp.dgSI || this.dead[bus] > 0.5)))) g.run = 1; // blackout diesels are started by hand
 
-    const w = g.rpm / 900;
-    const load = g.bk ? this.P[bus] / DG_W : 0;
+    const w = g.rpm / RPM;
+    g.ld = g.bk ? (g.ld || 0) + (Math.max(0, this.P[bus]) / DG_W - (g.ld || 0)) * Math.min(1, dt / 0.4) : 0; // the shaft feels the bus through its own windage and damper windings
+    const load = g.ld;
     let tm = 0;
     if (g.run && dc) {
       const fires = !inp.dgFail?.[x];
-      if (g.rpm < 500) g.crank += dt; // time spent trying to start
-      if (g.rpm < 200 && g.airp > 8) { g.airp -= 1.5 * dt; tm += 0.6; } // air motor
-      if (fires && g.rpm > 130) {
+      if (g.rpm < 0.55 * RPM) g.crank += dt; // time spent trying to start
+      if (g.rpm < 0.22 * RPM && g.airp > 8) { g.airp -= 1.5 * dt; tm += 0.6; } // air motor
+      if (fires && g.rpm > 0.145 * RPM) {
         if (!g.ref) g.ref = g.rpm;
-        const target = 900 * (1.015 - 0.03 * load);
-        g.ref += clamp(target - g.ref, -90 * dt, 90 * dt);
-        const e = g.ref / 900 - w;
+        const target = RPM * (1.015 - 0.03 * load);
+        g.ref += clamp(target - g.ref, -0.1 * RPM * dt, 0.1 * RPM * dt);
+        const e = g.ref / RPM - w;
         g.gi = clamp(g.gi + 4 * e * dt, 0, 1.3);
         g.u += (clamp(12 * e + g.gi, 0, 1.3) - g.u) * Math.min(1, dt / 0.25);
         tm += g.u;
       }
-      if (g.rpm < 500 && (g.crank > 12 || (g.rpm < 200 && g.airp <= 8))) trip('failed to start');
-      if (g.rpm > 700) g.crank = 0;
+      if (g.rpm < 0.55 * RPM && (g.crank > 12 || (g.rpm < 0.22 * RPM && g.airp <= 8))) trip('failed to start');
+      if (g.rpm > 0.78 * RPM) g.crank = 0;
     } else { g.ref = 0; g.u = 0; g.gi = 0; }
     if (this.V[bus] > 0.8) g.airp = Math.min(17, g.airp + 0.02 * dt);
 
-    // rotor: 2H = 3 s on 6.5 MW
+    // rotor: 2H = 3 s on its rating
     const tl = load / Math.max(w, 0.3) + (g.rpm > 0 ? (g.run ? 0.03 : 0.25) : 0);
-    g.rpm = Math.max(0, g.rpm + 900 * dt * (tm - tl) / 3);
+    g.rpm = Math.max(0, g.rpm + RPM * dt * (tm - tl) / 3);
     g.mw = load * DG_W / 1e6;
 
-    const vt = g.run && dc && g.rpm > 450 ? Math.min(1, g.rpm / 850) : 0; // field flash + AVR
+    const vt = g.run && dc && g.rpm > RPM / 2 ? Math.min(1, g.rpm / RPM / 0.94) : 0; // field flash + AVR
     g.volts += (vt - g.volts) * Math.min(1, dt / 0.7);
-    g.oilp += (5 * Math.min(1, g.rpm / 600) - g.oilp) * Math.min(1, dt / 1.5);
+    g.oilp += (5 * Math.min(1, g.rpm / RPM / 0.67) - g.oilp) * Math.min(1, dt / 1.5);
     const cool = inp.dgCool?.[x] ?? 1;
-    if (g.rpm > 200) g.temp += dt * (15 + 35 * load - (g.temp - 30) * (0.05 + 0.95 * cool)) / 120;
+    if (g.rpm > 0.22 * RPM) g.temp += dt * (15 + 35 * load - (g.temp - 30) * (0.05 + 0.95 * cool)) / 120;
     else g.temp += dt * ((this.V[bus] > 0.8 ? 45 : 25) - g.temp) / 1200;
 
     g.ol = Math.max(0, g.ol + (load > 1.1 ? load - 1 : -0.05) * dt);
-    g.lo = g.run && g.rpm > 700 && g.oilp < 2 ? g.lo + dt : 0;
+    g.lo = g.run && g.rpm > 0.78 * RPM && g.oilp < 2 ? g.lo + dt : 0;
     if (g.run) {
-      if (g.rpm > 1035) trip('overspeed');
-      else if (g.ol > 3 || (g.bk && g.rpm < 750)) trip('overload');
+      if (g.rpm > 1.15 * RPM) trip('overspeed');
+      else if (g.ol > 3 || (g.bk && g.rpm < 0.83 * RPM)) trip('overload');
       else if (g.temp > 105) trip('high jacket temperature');
       else if (g.lo > 5) trip('low oil pressure');
     }

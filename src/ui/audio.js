@@ -102,20 +102,20 @@ export class Audio {
     this._set('vent', sim.dark ? 0.03 : 0.1);
     this._set('ventHum', sim.dark ? 0 : 0.012);
 
-    const rpm = g('turb.rpm'), spin = clamp(rpm / 1800);
+    const rpm = g('turb.rpm'), spin = clamp(rpm / 1500);
     this._set('turb', rpm > 3 ? 0.012 + 0.035 * spin : 0, Math.max(4, rpm / 60));
     this._set('turbAir', 0.05 * spin * spin, 200 + rpm * 0.7);
 
     for (const k of [1, 2]) {
-      const f = clamp(Math.abs(g(`loop${k}.flow`)) / 4500);
+      const f = clamp(Math.max(Math.abs(g(`loop${k}.flow`)), Math.abs(g(`loop${k + 2}.flow`))) / 5800); // one voice for two pumps
       // natural circulation is silent: only a running pump rumbles
-      const on = t[`RCP${k}.st`] === undefined ? f > 0.2 : t[`RCP${k}.st`] === 1;
+      const on = t[`RCP${k}.st`] === undefined ? f > 0.2 : t[`RCP${k}.st`] === 1 || t[`RCP${k + 2}.st`] === 1;
       this._set('rcp' + k, on ? 0.05 + 0.07 * f : 0, 20 + 28 * f + (k - 1) * 0.8);
     }
 
     const porv = (t['PORV1.st'] === 1 && t['PBLK1.st'] !== 0) || (t['PORV2.st'] === 1 && t['PBLK2.st'] !== 0);
-    const relief = Math.max(porv ? 0.6 : 0, g('ARV1.out') / 100, g('ARV2.out') / 100, g('dump.pos') / 140,
-      clamp((g('j.MSSV1') + g('j.MSSV2') + g('j.PSV')) / 100));
+    const relief = Math.max(porv ? 0.6 : 0, ...[1, 2, 3, 4].map((k) => g(`ARV${k}.out`) / 100), g('dump.pos') / 140,
+      clamp(([1, 2, 3, 4].reduce((a, k) => a + g('j.MSSV' + k), 0) + g('j.PSV')) / 100));
     this._set('steam', 0.22 * clamp(relief), 1200 + 1400 * clamp(relief));
 
     const dgRpm = Math.max(g('dga.rpm'), g('dgb.rpm')), dg = clamp(dgRpm / 900);

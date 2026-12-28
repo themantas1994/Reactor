@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SCREENS, trendState, TREND_GROUPS, psat, tsat, CSF, csfStatus } from '../src/ui/displays.js';
 import { Audio } from '../src/ui/audio.js';
-import { METERS, defaultCtl } from '../src/sim/catalog.js';
+import { METERS, CONTROLS, defaultCtl } from '../src/sim/catalog.js';
+import { Plant } from '../src/sim/plant.js';
 
 // 2D context stub: every method is a no-op, every string drawn is recorded
 function stubCtx() {
@@ -23,14 +24,14 @@ const EMPTY = { tags: {}, ctl: {}, alarms: {}, log: [], time: 0 };
 function populated(value) {
   const tags = {};
   for (const k in METERS) tags[k] = value(METERS[k]);
-  for (const n of ['DC', 'C1', 'PZR', 'SG1', 'SG2', 'RWST', 'COND', 'HL1', 'LDL', 'CSD']) Object.assign(tags, { [n + '.lvl']: 60, [n + '.t']: 250, [n + '.p']: 5, [n + '.air']: 0 });
+  for (const n of ['DC', 'C1', 'PZR', 'SG1', 'SG2', 'SG3', 'SG4', 'RWST', 'COND', 'HL1', 'LPX', 'LDL', 'CSD']) Object.assign(tags, { [n + '.lvl']: 60, [n + '.t']: 250, [n + '.p']: 5, [n + '.air']: 0 });
   Object.assign(tags, { 'turb.sv': 1, 'CSP1.st': 1, 'RCP1.st': 3, 'j.SURGE': -12, 'rps.trip': 1, 'si.on': 1 });
-  const asmXY = Array.from({ length: 121 }, (_, i) => [i % 11, Math.floor(i / 11)]);
-  const rods = Array.from({ length: 33 }, (_, i) => ({ bank: 'CA', asm: i * 3, pos: 100, stuck: i === 1, dropped: i === 2 }));
+  const asmXY = Array.from({ length: 241 }, (_, i) => [i % 17, Math.floor(i / 17)]);
+  const rods = Array.from({ length: 89 }, (_, i) => ({ bank: 'CA', asm: i * 2, pos: 100, stuck: i === 1, dropped: i === 2 }));
   return {
     tags, ctl: defaultCtl(), alarms: { A_TT: 1 }, time: 100, speed: 10,
     log: [{ t: 1, msg: 'PUMP STARTED', pri: 1 }],
-    core: { asm: Array(121).fill(1), asmXY, axial: Array(12).fill(1), rods, quad: [100, 100, 100, 100], cet: 300 },
+    core: { asm: Array(241).fill(1), asmXY, axial: Array(12).fill(1), rods, quad: [100, 100, 100, 100], cet: 300 },
   };
 }
 
@@ -67,6 +68,30 @@ test('every trend group draws', () => {
     trendState.cycleTrend();
   }
   assert.equal(trendState.group, 0);
+});
+
+// every meter tag, control and network junction the screens ask for must exist in the plant
+test('screens only ask for ids the plant has', () => {
+  const plant = new Plant();
+  plant.step(0.1);
+  plant.publish(0.4);
+  const known = new Set([...Object.keys(plant.tags), ...Object.keys(plant.ctl), ...Object.keys(METERS)]);
+  // optional fall-backs, and published only after an event
+  for (const k of ['turb.sv', 'turb.trip']) known.add(k);
+  for (const id in CONTROLS) known.add(id + '.st').add(id + '.out');
+  const missing = new Set();
+  const watch = (o) => new Proxy(o, { get: (t, k) => { if (typeof k === 'string' && !known.has(k)) missing.add(k); return t[k]; } });
+  const sim = { tags: watch(plant.tags), ctl: watch(plant.ctl), alarms: {}, log: [], time: 0, core: plant.core, s: plant.s, turb: plant.turb };
+  for (const screen of Object.values(SCREENS)) screen.draw(stubCtx(), sim, 1);
+  for (const g of TREND_GROUPS) for (const [k] of g.traces) assert.ok(known.has(k), k);
+  assert.deepEqual([...missing], []);
+});
+
+test('every core assembly and rod is drawn', () => {
+  const plant = new Plant(), ctx = stubCtx();
+  SCREENS.rodpos.draw(ctx, { tags: {}, ctl: {}, log: [], time: 0, core: plant.core }, 0);
+  assert.equal(plant.core.asmXY.length, 241);
+  assert.equal(ctx.texts.filter((s) => /^(SA|SB|CA|CB|CC|CD)$/.test(s)).length, 89 + 6);
 });
 
 test('saturation approximation', () => {

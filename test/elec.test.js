@@ -49,7 +49,7 @@ test('LOOP: diesel starts, loads in sequence, shed motors restart', () => {
   run(e, inp, 40, load(a, b, r));
   const g = e.dg.A;
   assert.ok(a.n > 0.95 && b.n > 0.95 && g.fault === '' && g.mw > 1.5 && g.mw < 2.3, `${g.mw} ${g.fault}`);
-  assert.ok(g.rpm > 885 && g.rpm < 915 && g.airp < 17 && g.airp > 10, `${g.rpm} ${g.airp}`);
+  assert.ok(g.rpm > 737 && g.rpm < 763 && g.airp < 17 && g.airp > 10, `${g.rpm} ${g.airp}`);
   assert.ok(e.V.ESA > 0.95 && e.bkst.ESA === 0);
   inp.dgCool.A = 0;
   run(e, inp, 600, load(a, b));
@@ -58,7 +58,7 @@ test('LOOP: diesel starts, loads in sequence, shed motors restart', () => {
 
 test('diesel that will not fire exhausts start attempt; UAT fast transfer; no offsite kills bus', () => {
   const e = new Elec(), inp = base();
-  inp.dgFail = { A: 1 }; inp.genOnline = 1; inp.genKV = 22;
+  inp.dgFail = { A: 1 }; inp.genOnline = 1; inp.genKV = 24;
   e.step(0.05, inp);
   inp.bk.UAT1 = 1; e.step(0.05, inp);
   assert.ok(e.bkst.UAT1 && !e.bkst.SUT1);
